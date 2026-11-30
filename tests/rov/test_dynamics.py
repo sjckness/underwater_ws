@@ -196,6 +196,7 @@ def test_thruster_curve_is_monotone_asymmetric_and_has_a_dead_band(params):
     assert np.allclose(mid, 0.0), "the whole dead band maps to exactly zero command"
     assert np.allclose(t.command_of_pwm([1100.0, 1900.0]), [-1.0, 1.0])
     assert np.allclose(t.command_of_pwm([900.0, 2200.0]), [-1.0, 1.0]), "out-of-range PWM is clipped"
+    assert np.allclose(t.command_of_pwm([0.0, 0.0]), 0.0), "no pulse (SITL booting) is no thrust, not full reverse"
 
 
 def test_thruster_lag_is_first_order(params, vehicle):

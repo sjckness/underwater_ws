@@ -2,6 +2,7 @@
 
 A fake SITL drives the server with servo packets, as in tests/test_physics_proc.py.
 """
+import itertools
 import socket
 import struct
 import sys
@@ -37,12 +38,15 @@ def servo(frame=0):
     return struct.pack("<HHI16H", MAGIC_16, 400, frame, *([1500] * 16))
 
 
+FRAMES = itertools.count(1)        # SITL's frame count never goes back while it runs (a drop means it restarted)
+
+
 def fly(port, n):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
     s.settimeout(2.0)
     try:
-        for i in range(n):
-            s.sendto(servo(i), ("127.0.0.1", port))
+        for _ in range(n):
+            s.sendto(servo(next(FRAMES)), ("127.0.0.1", port))
             s.recvfrom(4096)
     finally:
         s.close()

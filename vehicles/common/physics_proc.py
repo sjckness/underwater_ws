@@ -15,6 +15,13 @@ Standalone, to fly SITL and BlueOS without a GPU or Isaac (the vehicle is then i
 Cockpit see a real vehicle with real dynamics):
 
     python -m uw py -m vehicles.common.physics_proc [--profile P] [--set physics.rtf=1.0]     # Ctrl-C stops
+
+It needs only numpy and pyyaml, so the host's Python runs it too (the HIL on the bench Pi, docs/HIL_PI.md):
+
+    python3 -m vehicles.common.physics_proc --preset hil_pi [--stats-json FILE]
+
+Standalone, every 2 s it logs the vehicle and the link (packet rate, real-time factor, resent / missed frames, SITL
+restarts, stalls); ``--stats-json FILE`` also writes that record to FILE (replaced atomically), for ``uw hil``.
 """
 from __future__ import annotations
 
@@ -68,7 +75,8 @@ def make_pool_server(cfg: dict, on_step=None):
     state = dynamics.State.rest(veh.params.n_thrusters, p_ned, q_ned)
     home = get(cfg, "vehicle.home") or [x, y]
     return PhysicsServer(veh, state, home, wl, int(get(cfg, "physics.port")), bind=str(get(cfg, "physics.bind")),
-                         rtf=float(get(cfg, "physics.rtf")), on_step=on_step)
+                         rtf=float(get(cfg, "physics.rtf")), on_step=on_step,
+                         on_sitl_restart=str(get(cfg, "physics.on_sitl_restart")))
 
 
 class _Writer:
@@ -132,6 +140,14 @@ class _Steps:
             self.writer.write(state, pwm, pose)
 
 
+def _write_json(path: str, obj: dict) -> None:
+    """``obj`` as JSON in ``path``, replaced atomically (a reader never sees half a file)."""
+    tmp = f"{path}.tmp"
+    with open(tmp, "w") as f:
+        json.dump(obj, f)
+    os.replace(tmp, path)
+
+
 def _attach(name: str) -> shared_memory.SharedMemory:
     shm = shared_memory.SharedMemory(name=name)
     if os.name == "posix":
@@ -154,6 +170,7 @@ def child_main(argv=None) -> int:
 
     ap = argparse.ArgumentParser(prog="python -m vehicles.common.physics_proc", description=__doc__.split("\n\n")[0])
     ap.add_argument("--shm", help="shared-memory block of the parent (the config then comes on stdin)")
+    ap.add_argument("--stats-json", metavar="FILE", help="standalone: write the link statistics here every 2 s")
     config.add_args(ap.add_argument)
     args = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(name)s %(levelname)s %(message)s")
@@ -216,6 +233,13 @@ def child_main(argv=None) -> int:
         else:
             while server.error is None:
                 time.sleep(2.0)
+                st = server.stats()
+                log.info("link: %s Hz, rtf %s, %d resent, %d missed, %d SITL restarts, %d stalls, step p50 %s ms",
+                         "-" if st["rate_hz"] is None else "%.0f" % st["rate_hz"],
+                         "-" if st["rtf"] is None else "%.3f" % st["rtf"], st["dup"], st["missed"], st["resets"],
+                         st["stalls"], "-" if st["step_ms"] is None else "%.3f" % st["step_ms"]["p50"])
+                if args.stats_json:
+                    _write_json(args.stats_json, dict(st, wall=time.time(), bind="%s:%d" % (server.bind_addr, server.port)))
                 p, r = server.body_pose()
                 v, w, t = server.body_twist()
                 vc = server.vehicle.current_ned

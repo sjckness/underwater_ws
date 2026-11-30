@@ -245,6 +245,9 @@ physics:                          # vehicles.common.physics_proc: the ArduSub JS
   bind: 127.0.0.1                 # Work with SITL in WSL2: the address SITL reaches Windows on (docs/pool.md)
   rtf: 1.0                        # paced to the wall clock: SITL, BlueOS and the pilot see real time
   surface_model: true             # partial-submersion buoyancy: the vehicle floats at the surface
+  on_sitl_restart: reset          # SITL's frame count went down (it restarted): reset = the vehicle back at vehicle.start, at
+                                  #   rest (a vehicle is switched on at the surface; a restart at depth would calibrate
+                                  #   ArduSub's surface pressure there), keep = it stays where it is. Time keeps running.
   control:                        # the control channel (vehicles/common/simctl.py, sim/tools/simctl.py): the current, the true
     enabled: true                 #   state, repositioning, the DVL on/off, without restarting physics and SITL
     port: 9020                    # TCP, newline-delimited JSON (uwsim/1)

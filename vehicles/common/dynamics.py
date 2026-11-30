@@ -153,17 +153,24 @@ class T200:
         mag = np.abs(u) ** float(self.curve_exponent)
         return np.where(u >= 0.0, mag * self.thrust_fwd_max_n, -mag * self.thrust_rev_max_n)
 
+    #: below this there is no pulse at all: ArduPilot sends 0 for an output it does not drive yet (SITL does so for
+    #: its first second after boot), and an ESC without a pulse stands still.
+    NO_PULSE_US = 500.0
+
     def command_of_pwm(self, pwm) -> np.ndarray:
         """PWM [us] -> normalised command in ``[-1, 1]``, with the dead band mapped to exactly zero.
 
         Below/above the dead band the command is linear in PWM from 0 at the dead-band edge to -+1 at
         ``pwm_min_us`` / ``pwm_max_us``. Out-of-range PWM is clipped, so a disarmed or failsafe value cannot
-        produce more than full thrust.
+        produce more than full thrust. No pulse (below ``NO_PULSE_US``, e.g. the 0 SITL sends while it boots) is
+        zero command: clipped to ``pwm_min_us`` it would be full reverse on every thruster, which threw the Heavy
+        0.7 m out of the water at each SITL start (seen 2026-11-30, docs/HIL_PI.md).
         """
-        p = np.clip(np.asarray(pwm, float), self.pwm_min_us, self.pwm_max_us)
+        raw = np.asarray(pwm, float)
+        p = np.clip(raw, self.pwm_min_us, self.pwm_max_us)
         lo, hi = self.deadband_us
         out = np.zeros_like(p)
-        below = p < lo
+        below = (p < lo) & (raw >= self.NO_PULSE_US)
         above = p > hi
         out[below] = -(lo - p[below]) / max(lo - self.pwm_min_us, 1e-9)
         out[above] = (p[above] - hi) / max(self.pwm_max_us - hi, 1e-9)

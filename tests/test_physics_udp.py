@@ -108,7 +108,7 @@ def test_vertical_thrusters_follow_ardusub(cfg, pwm, sign):
     try:
         d0 = c.send(servo([1500] * 16))["position"][2]
         for i in range(400):
-            r = c.send(servo([1500, 1500, 1500, 1500, pwm, pwm], frame=i))
+            r = c.send(servo([1500, 1500, 1500, 1500, pwm, pwm], frame=i + 1))
         assert sign * (r["position"][2] - d0) > 0.2          # NED: down is +z
         if sign < 0:                                          # diving, the soft bound over the sand stops it
             assert r["velocity"][2] < -0.1
@@ -158,3 +158,136 @@ def test_ardusub_pose_starts_at_the_configured_sonar_pose(cfg):
                                              abs=1e-6)
     finally:
         pose.close()
+
+
+# ----------------------------------------------------------------- the frame counter (HIL over a cable, docs/HIL_PI.md)
+
+def test_a_resend_is_answered_from_the_cache_without_integrating(cfg):
+    """SITL resends the same packet after 1 s without a reply: the reply goes back again, nothing is integrated twice."""
+    srv = make_server(cfg).start()
+    c = Client(srv.port)
+    try:
+        for i in range(10):
+            last = c.send(servo([1500] * 16, frame=i))
+        again = c.send(servo([1500] * 16, frame=9))
+        assert again == last and srv.dup == 1 and srv.packets == 10 and srv.steps == 10
+        nxt = c.send(servo([1500] * 16, frame=10))
+        assert nxt["timestamp"] == pytest.approx(last["timestamp"] + 1 / 400)
+    finally:
+        c.close()
+        srv.close()
+
+
+@pytest.mark.parametrize("mode", ["reset", "keep"])
+def test_a_restarted_sitl_finds_the_vehicle_at_its_start_or_where_it_was(cfg, mode):
+    """The frame count going down is a SITL restart. reset: back to the start pose at rest; keep: nothing moves.
+    Either way the timestamps keep growing (SITL's clock must not go backwards)."""
+    cfg["sim"]["physics_on_sitl_restart"] = mode
+    srv = make_server(cfg).start()
+    c = Client(srv.port)
+    try:
+        start = c.send(servo([1500] * 16, frame=0))
+        for i in range(400):                                 # 1 s diving on the four verticals
+            moved = c.send(servo([1500] * 4 + [1800] * 4, frame=i + 1))
+        assert moved["position"][2] - start["position"][2] > 0.1
+        after = c.send(servo([1500] * 16, frame=0))          # a fresh SITL starts counting at 0
+        assert srv.resets == 1 and after["timestamp"] > moved["timestamp"]
+        if mode == "reset":
+            assert after["position"] == pytest.approx(start["position"], abs=1e-3)
+            assert after["velocity"] == pytest.approx([0.0, 0.0, 0.0], abs=1e-2)
+        else:
+            assert after["position"][2] == pytest.approx(moved["position"][2], abs=0.01)
+    finally:
+        c.close()
+        srv.close()
+
+
+def test_skipped_frames_are_counted(cfg):
+    srv = make_server(cfg).start()
+    c = Client(srv.port)
+    try:
+        for f in (0, 1, 5, 6):
+            c.send(servo([1500] * 16, frame=f))
+        assert srv.missed == 3 and srv.dup == 0 and srv.resets == 0 and srv.packets == 4
+    finally:
+        c.close()
+        srv.close()
+
+
+def test_a_bad_restart_mode_is_a_config_error(cfg):
+    cfg["sim"]["physics_on_sitl_restart"] = "teleport"
+    with pytest.raises(ConfigError, match="on_sitl_restart"):
+        make_server(cfg)
+
+
+def test_stats_report_the_rate_and_the_real_time_factor(cfg):
+    """Paced at rtf 1, 300 frames of 2.5 ms take 0.75 s of wall clock: rate ~400 Hz, rtf ~1."""
+    cfg["sim"]["physics_rtf"] = 1.0
+    srv = make_server(cfg).start()
+    c = Client(srv.port)
+    try:
+        for i in range(300):
+            c.send(servo([1500] * 16, frame=i))
+        st = srv.stats()
+        assert st["packets"] == 300 and st["steps"] == 300 and st["sitl"] is True
+        assert st["rtf"] == pytest.approx(1.0, rel=0.1) and st["rate_hz"] == pytest.approx(400, rel=0.1)
+        assert st["dup"] == st["missed"] == st["resets"] == 0
+        assert 0.0 < st["step_ms"]["p50"] <= st["step_ms"]["p99"] <= st["step_ms"]["max"] and st["step_ms"]["n"] == 300
+    finally:
+        c.close()
+        srv.close()
+
+
+@pytest.fixture
+def hil_cfg():
+    """The HIL physics (sim/config/pool/presets/hil/hil_pi.yaml, the BlueROV2 Heavy) on loopback, unpaced."""
+    c = config.load(config.POOL_CONFIG, presets=["hil_pi"])
+    c["physics"].update(bind="127.0.0.1", port=0, rtf=0.0)
+    c["physics"]["control"]["enabled"] = False
+    return c
+
+
+@pytest.mark.parametrize("ch", range(8))
+def test_one_motor_at_a_time_through_the_link(hil_cfg, ch):
+    """The Heavy through the JSON link: PWM 1700 on motor ch + 1 alone, from rest mid-water. After 0.1 s the body
+    velocity and rates the reply reports have the signs of that thruster's column of the allocation matrix (force,
+    then moment), so the server's channel mapping is ArduSub's (tests/rov/test_motor_map.py pins the columns
+    against AP_Motors6DOF VECTORED_6DOF)."""
+    from vehicles.common import frames as F
+    from vehicles.common.physics_proc import make_pool_server
+    hil_cfg["vehicle"]["start"][2] = 2.5                     # mid-water: no surface in the way
+    srv = make_pool_server(hil_cfg).start()
+    c = Client(srv.port)
+    try:
+        pwm = [1500] * 16
+        pwm[ch] = 1700
+        for i in range(40):
+            r = c.send(servo(pwm, frame=i))
+        params = srv.vehicle.params
+        col = params.allocation[:, [t.channel for t in params.thrusters].index(ch)]
+        rot = F.rot_from_rpy_deg(np.degrees(r["attitude"]))          # body FRD -> NED, from the reported attitude
+        got = np.concatenate([rot.T @ np.array(r["velocity"]), r["imu"]["gyro"]])
+        for k in np.flatnonzero(np.abs(col) > 1e-6):
+            assert np.sign(got[k]) == np.sign(col[k]), f"motor {ch + 1}: dof {k} {got[k]:+.4f} vs column {col[k]:+.3f}"
+    finally:
+        c.close()
+        srv.close()
+
+
+def test_with_the_motors_off_the_heavy_floats_at_the_surface(hil_cfg):
+    """What the Pi's SITL sees after `uw hil pi up`: 20 s at neutral PWM from the start pose, the +2 N net buoyancy
+    keeps the vehicle at the surface, upright and still."""
+    from vehicles.common.physics_proc import make_pool_server
+    srv = make_pool_server(hil_cfg).start()
+    c = Client(srv.port)
+    try:
+        first = c.send(servo([1500] * 16, frame=0))
+        for i in range(8000):
+            last = c.send(servo([1500] * 16, frame=i + 1))
+        assert last["timestamp"] == pytest.approx(20.0 + 1 / 400)
+        assert abs(last["position"][2] - first["position"][2]) < 0.05
+        assert np.abs(last["attitude"][:2]).max() < np.radians(1.0)
+        assert np.abs(last["velocity"]).max() < 0.02 and srv.error is None
+    finally:
+        c.close()
+        srv.close()

@@ -155,9 +155,11 @@ class SimControl:
 
     def stats(self) -> dict:
         srv = self.server
-        ms = np.array(srv.step_ms, float)
+        with srv.lock:                                    # the physics thread appends under the same lock
+            ms = np.array(srv.step_ms, float)
         out = {"uptime_s": time.monotonic() - self.t_start, "packets": srv.packets, "steps": srv.steps,
                "stalls": srv.stalls, "sitl": srv.sitl_alive(), "rate_hz": srv.rate_hz,
+               "dup": srv.dup, "missed": srv.missed, "resets": srv.resets,
                "step_ms": ({"p50": float(np.percentile(ms, 50)), "p95": float(np.percentile(ms, 95)),
                             "max": float(ms.max()), "n": int(ms.size)} if ms.size else None),
                "control": dict(self.count, clients=self._clients)}
