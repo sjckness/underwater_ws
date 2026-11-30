@@ -4,9 +4,9 @@
 # (BlueOS: Autopilot Parameters -> Load from file, or Cockpit), once; they never touch a Navigator's parameters
 # (firmware/storage/). On linus the same file is passed with --defaults (uw hil sitl-local).
 # Kept small: only what the physics needs, everything else ArduSub's defaults, as on a freshly flashed vehicle.
+# The system id stays ArduSub's default 1 (4.7 calls it MAV_SYSID; SYSID_THISMAV is gone).
 
 FRAME_CONFIG 2          # Vectored_6DOF, the Heavy: 8 motors, channels 1-8 = vehicles/bluerov2_heavy/vehicle.yaml
-SYSID_THISMAV 1
 SIM_RATE_HZ 400         # one JSON frame per physics step (vehicles/bluerov2_heavy/vehicle.yaml integrator.rate_hz)
 SIM_BARO_RND 0.005      # the noise of the pool's SITL (deploy/docker/ardusub_sitl/params/pool.parm)
 SIM_BAR2_RND 0.005

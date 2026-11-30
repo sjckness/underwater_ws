@@ -51,7 +51,8 @@ Debiti noti (import ritardati che vanno "all'indietro", es. `physics/geometry.py
 | **linus** (Ubuntu, RTX) | **sviluppo**: l'unica dove si scrive codice e si committa | Isaac in Docker (`deploy/docker/compose.isaac.yaml`), ROS 2 Jazzy sull'host, piscina M11 (SITL + BlueOS + DVL), rov-sim | LAN; `192.168.2.1` su un adattatore USB-Ethernet (convenzione del topside BlueROV) |
 | **work** (Windows 10) | **test e HIL**: Isaac Sim 5.1 nativo, ROS in Docker/WSL | `uw.bat`, `deploy/hil/windows/` | `192.168.200.2` sul cavo HIL, dominio 73 |
 | **Thor** (Jetson AGX Thor, Jazzy, arm64) | **HIL**: lo stack ROS che riceverà i sensori veri | `deploy/docker/Dockerfile.stack` (arm64), `deploy/hil/thor/` | `192.168.200.10` |
-| **Pi del ROV** (Raspberry Pi 4 + Navigator, arm64) | **il veicolo** | BlueOS, ArduSub; il nostro ROS solo nell'estensione `itskalvik/blueos-ros2:0.1.0` | `192.168.2.2` sul tether; topside `192.168.2.1` |
+| **Pi del ROV** (Raspberry Pi 4 + Navigator; dal backup del 2026-11-27: Raspbian 11 **32 bit**, armv7l) | **il veicolo** | BlueOS, ArduSub; il nostro ROS solo nell'estensione `itskalvik/blueos-ros2:0.1.0` (che però è solo amd64/arm64) | `192.168.2.2` sul tether; topside `192.168.2.1` |
+| **Pi 5 da banco** (BlueOS 1.4.7 64 bit, senza Navigator) | **HIL**: il software del ROV con ArduSub SITL al posto della Navigator, fisica su linus | BlueOS (scheda SITL, frame JSON), estensione `uw-rov:pi` (`deploy/docker/Dockerfile.rov`): [HIL_PI.md](HIL_PI.md) | `192.168.2.2` sul cavo di linus (`192.168.2.1`) |
 
 Regola: work, Thor e Pi **non committano mai**: `git pull --ff-only` (o `uw deploy`) e basta. Cosa serve su
 una macchina arriva da `main`.

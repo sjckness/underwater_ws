@@ -1,0 +1,45 @@
+# The "fake Pi" (docs/HIL_PI.md): the bench Pi 5's software on linus, to try every HIL and deploy step before the
+# real Pi. A docker-in-docker container is the Pi: its own Docker daemon (the Pi's), its own network namespace (the
+# Pi's host network, at 172.31.251.2 on the bridge uw-hilpi0), and inside it BlueOS 1.4.7's core in host network,
+# started by deploy/hil/pi/fakepi.sh with the binds of BlueOS's own bootstrap (bootstrap/startup.json.default).
+#
+# Why a separate daemon: BlueOS's extension manager (kraken) removes every running container named extension-*
+# it does not know, and deletes its image. Given linus's docker socket it would kill the rov-sim extension of the
+# pool (deploy/docker/compose.rov-sim.yaml) and anything else of that name.
+#
+#   bash deploy/hil/pi/fakepi.sh up | down | status | shell
+#   BlueOS: http://172.31.251.2   (Cockpit desktop app: the same address)
+#   physics: python3 -m vehicles.common.physics_proc --preset hil_pi --set physics.bind=172.31.251.1
+name: uw-hilpi
+
+services:
+  fakepi:
+    image: docker:27.5.1-dind
+    container_name: uw-hilpi-fakepi
+    hostname: blueos
+    privileged: true                     # docker-in-docker, and BlueOS's core inside it is privileged as on a Pi
+    restart: "no"
+    environment:
+      DOCKER_TLS_CERTDIR: ""             # the inner daemon on its unix socket only
+    networks:
+      hilpi:
+        ipv4_address: 172.31.251.2
+    volumes:
+      - fakepi_docker:/var/lib/docker    # the Pi's images (blueos-core ~1 GB, our extension), kept across restarts
+      - fakepi_root:/root                # /root/.config/blueos: BlueOS's settings (board, SITL frame, kraken)
+      - fakepi_usr:/usr/blueos           # extensions' persistent folders, userdata
+
+networks:
+  hilpi:
+    driver: bridge
+    driver_opts:
+      com.docker.network.bridge.name: uw-hilpi0     # a fixed name for a ufw rule (ufw allow in on uw-hilpi0 ...)
+    ipam:
+      config:
+        - subnet: 172.31.251.0/24
+          gateway: 172.31.251.1                     # linus on this bridge: where the physics listens
+
+volumes:
+  fakepi_docker:
+  fakepi_root:
+  fakepi_usr:

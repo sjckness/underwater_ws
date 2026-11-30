@@ -58,7 +58,10 @@ class Pilot:
         heartbeats (camera manager, ...) to this port too, under the vehicle's system id."""
         t_end = time.monotonic() + timeout
         while True:
-            hb = self.m.recv_match(type="HEARTBEAT", blocking=True, timeout=max(0.1, t_end - time.monotonic()))
+            # a GCS heartbeat first: on a udpout URL (BlueOS's udpin endpoint, `uw hil pi fly`) the router only
+            # learns where to send once something arrives from here
+            self.m.mav.heartbeat_send(self.ml.MAV_TYPE_GCS, self.ml.MAV_AUTOPILOT_INVALID, 0, 0, 0)
+            hb = self.m.recv_match(type="HEARTBEAT", blocking=True, timeout=min(1.0, max(0.1, t_end - time.monotonic())))
             if hb is not None and hb.autopilot == self.ml.MAV_AUTOPILOT_ARDUPILOTMEGA:
                 break
             if time.monotonic() > t_end:

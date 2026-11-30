@@ -15,6 +15,10 @@ Una riga per ogni stato del veicolo che è andato in acqua. Si aggiunge una riga
 | container dell'estensione sulla Pi | `extension-itskalvikblueosros2010` (da verificare con `docker ps`) | `deploy/targets/rov.local` |
 | ArduSub in simulazione | 4.5.7 | `deploy/docker/ardusub_sitl/` |
 | BlueOS in simulazione | `bluerobotics/blueos-core:1.5.0-beta.43` | `deploy/docker/pool/compose.yaml` |
+| ArduSub SITL dell'HIL sulla Pi 5 | 4.7.2 ufficiale (commit `fb773567`, lo stesso firmware della Navigator del ROV): `SITL_x86_64_linux_gnu` sha256 `cc1ea944…204f2e`, `SITL_arm_linux_gnueabihf` sha256 `3ca10461…6fffda4` | `deploy/hil/pi/sitl_fetch.py` (sha256 completi lì) |
+| BlueOS della Pi 5 da banco e della Pi finta | `bluerobotics/blueos-core:1.4.7` (digest `sha256:1458be85d05a…395804`, amd64 nella Pi finta) | `deploy/hil/pi/fakepi.sh`, `docs/HIL_PI.md` |
+| Docker della Pi finta | `docker:27.5.1-dind` | `deploy/docker/hil_pi/compose.yaml` |
+| estensione dell'HIL | `uw-rov:<sha>` da `deploy/docker/Dockerfile.rov` (base sopra), installata come `uw-rov:pi` (`uw.rov`) | `robot/bluerov2/blueos/extensions/uw_rov.json` |
 
 Nota sul tag dell'estensione: il tag git `0.1.0` del repo dell'estensione non coincide esattamente con l'immagine
 pubblicata (l'immagine ha già i limiti di CPU/memoria di un commit successivo). Per riprodurre l'immagine si usa il
