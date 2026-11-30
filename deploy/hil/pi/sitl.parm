@@ -1,0 +1,24 @@
+# ArduSub SITL parameters of the HIL on the bench Pi (docs/HIL_PI.md): the BlueROV2 Heavy on our JSON physics.
+#
+# BlueOS 1.4.7 starts SITL without --defaults, so on the Pi these go into SITL's own eeprom.bin
+# (BlueOS: Autopilot Parameters -> Load from file, or Cockpit), once; they never touch a Navigator's parameters
+# (firmware/storage/). On linus the same file is passed with --defaults (uw hil sitl-local).
+# Kept small: only what the physics needs, everything else ArduSub's defaults, as on a freshly flashed vehicle.
+
+FRAME_CONFIG 2          # Vectored_6DOF, the Heavy: 8 motors, channels 1-8 = vehicles/bluerov2_heavy/vehicle.yaml
+SYSID_THISMAV 1
+SIM_RATE_HZ 400         # one JSON frame per physics step (vehicles/bluerov2_heavy/vehicle.yaml integrator.rate_hz)
+SIM_BARO_RND 0.005      # the noise of the pool's SITL (deploy/docker/ardusub_sitl/params/pool.parm)
+SIM_BAR2_RND 0.005
+AHRS_EKF_TYPE 3         # EKF3 on SITL's synthetic IMU, baro and compass, not the truth AHRS (10)
+
+# The aux outputs the simulator reads (sim/config/pool/pool.yaml vehicle.camera.tilt_servo 9, vehicle.lights.servo 10),
+# as pool.parm sets them. ArduSub 4.7.2's own defaults swap them (SERVO9 181 lights, SERVO10 7 tilt: seen in SITL
+# 2026-11-30), so without these lines the camera tilt and the lights of a rendered pool would be crossed.
+SERVO8_FUNCTION 40      # motor 8
+SERVO9_FUNCTION 7       # camera tilt (mount pitch)
+SERVO9_MIN 1100
+SERVO9_MAX 1900
+SERVO10_FUNCTION 181    # lights 1
+SERVO10_MIN 1100
+SERVO10_MAX 1900

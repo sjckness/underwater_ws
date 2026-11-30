@@ -1,0 +1,25 @@
+# HIL preset "hil_pi": the physics for ArduSub SITL on the bench Raspberry Pi 5 (docs/HIL_PI.md). BlueOS runs SITL there
+# with --model JSON, a relay in our extension forwards its servo packets from the Pi's 127.0.0.1:9002 to this host,
+# so the physics listens on the tether address. Nothing else of the pool runs: no emulated DVL or Nucleus (they would
+# also take the ports of a pool already running on linus: 16171, 8061, 9000), still water, the control channel on
+# its own port on loopback only (the pool's is 9020; 9021 UDP is taken by sim/tools/costprobe.py).
+#
+#   python3 -m vehicles.common.physics_proc --preset hil_pi                         # the Pi on the tether
+#   python3 -m vehicles.common.physics_proc --preset hil_pi --set physics.bind=172.31.251.1   # the fake Pi on linus
+physics:
+  bind: 192.168.2.1               # linus on the tether (NetworkManager connection "bluerov")
+  port: 9002                      # where the relay on the Pi sends (deploy/hil/pi/json_relay.py --to)
+  rtf: 0.0                        # unpaced: SITL paces itself to the wall clock (measured 2026-11-30 with 4.7.2: 400 Hz,
+                                  #   RTF 1.000 against an unpaced physics). Pacing here too would put a sleep inside every
+                                  #   round trip over the cable, and the relay's RTT would measure the sleep, not the link.
+  on_sitl_restart: reset
+  control:
+    enabled: true
+    port: 9031
+    bind: [127.0.0.1]
+dvl:
+  enabled: false
+  device:
+    enabled: false
+nucleus:
+  enabled: false
