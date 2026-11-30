@@ -8,7 +8,11 @@ Checks, each PASS / FAIL with its number:
 - each topic of the target's `smoke.topics` arrives at least at its minimum rate (ros/src/link_monitor inside the
   extension, with a reader QoS matched to each publisher — `ros2 topic hz` cannot see BEST_EFFORT topics);
 - nobody publishes `rc/override` (the one MAVROS path that could move the motors);
-- the Pi's CPU load over one second is under `smoke.cpu_max_percent`, and its temperature is reported.
+- the Pi's CPU load over one second is under `smoke.cpu_max_percent`, and its temperature is reported;
+- the Pi is not throttled now (`vcgencmd get_throttled`: under-voltage, frequency cap, thermal throttling), and
+  what happened since boot is reported;
+- with `smoke.foxglove_port`, foxglove_bridge answers there (from this machine, as Foxglove would);
+- the ArduPilot process's CPU share, and the revision label of the extension's image.
 It starts nothing: if rov_bringup is not running, the topic checks fail and say so.
 """
 from __future__ import annotations
@@ -36,6 +40,41 @@ def cpu_percent(r: Remote, window_s: float = 1.0) -> float:
 def temperature_c(r: Remote) -> float | None:
     out = r.sh("cat /sys/class/thermal/thermal_zone0/temp 2>/dev/null || true").strip()
     return int(out) / 1000.0 if out.isdigit() else None
+
+
+#: vcgencmd get_throttled bits (Raspberry Pi documentation): now (0-3) and since boot (16-19)
+THROTTLE_BITS = {0: "under-voltage", 1: "arm frequency capped", 2: "throttled", 3: "soft temperature limit"}
+
+
+def throttled(r: Remote) -> tuple[int, str] | None:
+    """(bits, text) of `vcgencmd get_throttled`, None where there is no vcgencmd (not a Pi)."""
+    out = r.sh("vcgencmd get_throttled 2>/dev/null || true", check=False).strip()
+    if "throttled=" not in out:
+        return None
+    bits = int(out.split("=", 1)[1], 16)
+    now = [t for b, t in THROTTLE_BITS.items() if bits >> b & 1]
+    past = [t for b, t in THROTTLE_BITS.items() if bits >> (b + 16) & 1]
+    return bits, f"0x{bits:x}: now {', '.join(now) or 'none'}; since boot {', '.join(past) or 'none'}"
+
+
+def process_cpu(r: Remote, pattern: str) -> float | None:
+    """The CPU share of one core taken by the first process matching ``pattern`` over one second, None if none."""
+    out = r.sh(f"p=$(pgrep -f {shlex.quote(pattern)} | head -1); [ -n \"$p\" ] || exit 0; "
+               "a=$(awk '{print $14+$15}' /proc/$p/stat); sleep 1; b=$(awk '{print $14+$15}' /proc/$p/stat); "
+               "echo $a $b $(getconf CLK_TCK 2>/dev/null || echo 100)", check=False).split()
+    if len(out) != 3:
+        return None
+    a, b, hz = (float(x) for x in out)
+    return 100.0 * (b - a) / hz
+
+
+def tcp_open(host: str, port: int, timeout: float = 3.0) -> bool:
+    import socket
+    try:
+        with socket.create_connection((host, int(port)), timeout=timeout):
+            return True
+    except OSError:
+        return False
 
 
 def main(argv: list[str]) -> int:
@@ -70,9 +109,10 @@ def main(argv: list[str]) -> int:
         if running and topics:
             dur = args.duration or float(sm.get("duration_s", 5))
             ws = f"{t.get('persistent_container', '/root/persistent_ws').rstrip('/')}/{t.get('workspace', 'ros2_ws')}"
+            setup = t.get("ros_setup") or f"{ws}/install/setup.bash"      # our image: /root/uw_ws/install/setup.bash
             vehicle = t.get("vehicle", "rov1")
             names = [n.format(vehicle=vehicle) for n in topics]
-            mon = (f"source /opt/ros/jazzy/setup.bash && source {shlex.quote(ws)}/install/setup.bash && "
+            mon = (f"source /opt/ros/jazzy/setup.bash && source {shlex.quote(setup)} && "
                    f"ros2 run link_monitor monitor --duration {dur} --wait {sm.get('wait_s', 5)} "
                    f"--domain {int(t.get('ros_domain_id', 73))} --json /tmp/uw_smoke.json {' '.join(names)} "
                    f">/dev/null 2>&1; cat /tmp/uw_smoke.json")
@@ -96,6 +136,19 @@ def main(argv: list[str]) -> int:
         temp = temperature_c(r)
         if temp is not None:
             check(f"temperature < {sm.get('temp_max_c', 80)} C", temp < float(sm.get("temp_max_c", 80)), f"{temp:.1f} C")
+        th = throttled(r)
+        if th is not None:
+            check("not throttled now", not th[0] & 0xF, th[1])
+        ap = process_cpu(r, "[a]rdupilot_(sitl|navigator)")
+        if ap is not None:
+            print(f"  info  ArduPilot process CPU                         {ap:.0f} % of one core")
+        if sm.get("foxglove_port"):
+            port = int(sm["foxglove_port"])
+            check(f"foxglove_bridge on {t['host']}:{port}", tcp_open(t["host"], port), "TCP connect from here")
+        if running:
+            rev = r.sh(f"{r.docker()} inspect -f '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' "
+                       f"{shlex.quote(c)} 2>/dev/null || true", check=False).strip()
+            print(f"  info  extension image revision                      {rev or '-'}")
     except (RemoteError, targets.TargetError) as e:
         check("target reachable", False, e)
     if args.json:

@@ -10,7 +10,9 @@
 | uw-thor | deploy/docker/Dockerfile.stack | linux/arm64 | the same file on the Thor (one multi-arch Dockerfile) |
 | uw-rov  | deploy/docker/Dockerfile.rov   | linux/arm64 | the BlueOS ROS 2 extension with ros/src built in |
 
-The tag is `git rev-parse --short HEAD`; a dirty tree gets `-dirty` and cannot be promoted. One platform is loaded
+The tag is `git rev-parse --short HEAD`; a dirty tree gets `-dirty` and cannot be promoted. A single platform other
+than the image's default gets its architecture appended (`uw-rov:<sha>-amd64`, the fake Pi's), so the two builds
+of one commit never overwrite each other in the local store. One platform is loaded
 into the local docker; several (`--platform linux/amd64,linux/arm64`) need `--push REGISTRY` (buildx cannot load a
 multi-platform image into the classic store). Building arm64 on linus needs QEMU binfmt
 (`docker run --privileged --rm tonistiigi/binfmt --install arm64`, not done by this tool); on the Thor it is native.
@@ -53,10 +55,19 @@ def image_id(ref: str) -> str | None:
     return p.stdout.strip() if p.returncode == 0 else None
 
 
+def tag_for(kind: str, platform: str | None = None, sha: str | None = None) -> str:
+    """The tag `uw image` gives a build of ``kind`` for ``platform`` (default: the image's default platform)."""
+    default = IMAGES[kind][3]
+    sha = sha or git_sha()
+    if platform and "," not in platform and platform != default:
+        return f"{sha}-{platform.split('/')[-1]}"
+    return sha
+
+
 def build(kind: str, args) -> int:
     repo, dockerfile, context, platform = IMAGES[kind]
     platform = args.platform or platform
-    tag = git_sha()
+    tag = tag_for(kind, platform)
     ref = f"{args.push.rstrip('/')}/{repo}:{tag}" if args.push else f"{repo}:{tag}"
     multi = "," in platform
     if multi and not args.push:

@@ -2,4 +2,6 @@
 *
 !ros/src/rov_bringup
 !ros/src/link_monitor
+!deploy/hil/pi/json_relay.py
+!deploy/docker/rov_start.sh
 **/__pycache__

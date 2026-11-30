@@ -1,0 +1,23 @@
+{
+  "identifier": "uw.rov",
+  "name": "UW ROV (ROS 2)",
+  "docker": "uw-rov",
+  "tag": "pi",
+  "source": "deploy/docker/Dockerfile.rov; installed with `uw deploy hil-pi --image --install-extension` (docs/HIL_PI.md)",
+  "notes": [
+    "docker 'uw-rov' exists on no registry: kraken's pull fails and it uses the image `uw deploy` loaded (offline Pi).",
+    "Container name (kraken): extension-uwrovpi. A deploy retags uw-rov:<sha> as uw-rov:pi and asks kraken to restart it.",
+    "Not privileged and no /dev: the HIL needs no hardware. 2 CPUs and 2 GiB of the Pi 5's 4 and 8 GiB: TO MEASURE (uw hil pi measure)."
+  ],
+  "permissions": {
+    "NetworkMode": "host",
+    "HostConfig": {
+      "NetworkMode": "host",
+      "Binds": ["/usr/blueos/extensions/ros2/:/root/persistent_ws/:rw"],
+      "CpuQuota": 200000,
+      "CpuPeriod": 100000,
+      "Memory": 2147483648
+    },
+    "Env": ["UW_AUTOSTART=1", "UW_FOXGLOVE=1", "UW_RECORD=0", "UW_VEHICLE=rov1", "ROS_DOMAIN_ID=73"]
+  }
+}

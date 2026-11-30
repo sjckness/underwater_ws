@@ -8,8 +8,13 @@
 # Build from the repo root (the context needs ros/src); Dockerfile.rov.dockerignore keeps the rest out:
 #     uw image rov                                   # linux/arm64 (the Pi): needs QEMU binfmt on linus
 #     uw image rov --platform linux/amd64            # the same image for a test on linus
-# Today the vehicle does NOT run this image: `uw deploy rov` builds ros/src inside the store's extension, in
-# /root/persistent_ws/ros2_ws. This image is the step after (robot/bluerov2/blueos/README.md says how to switch).
+# The bench Pi of the HIL runs this image (docs/HIL_PI.md: `uw deploy hil-pi --image`, installed through BlueOS's
+# extension manager as uw.rov from robot/bluerov2/blueos/extensions/uw_rov.json). The real vehicle does NOT run it
+# yet: `uw deploy rov` builds ros/src inside the store's extension, in /root/persistent_ws/ros2_ws.
+#
+# At start (deploy/docker/rov_start.sh) it launches rov_bringup (MAVROS read-only, foxglove_bridge on 8765,
+# optionally the light recording), then the base image's /start.sh. It also carries the HIL's JSON relay
+# (deploy/hil/pi/json_relay.py as /usr/local/bin/uw_json_relay.py), which only `uw hil pi up` starts.
 ARG BASE=itskalvik/blueos-ros2:0.1.0@sha256:810fb3f0bd310e5c75d8b84873e6afffc06f2b900e8bebc07de82957aef17406
 FROM ${BASE}
 
@@ -21,6 +26,11 @@ RUN bash -c "source /opt/ros/jazzy/setup.bash \
       && colcon build --event-handlers console_direct- --parallel-workers 2" \
     && rm -rf /root/uw_ws/build /root/uw_ws/log \
     && echo 'source /root/uw_ws/install/setup.bash' >> /root/.bashrc
+
+COPY --chmod=755 deploy/hil/pi/json_relay.py /usr/local/bin/uw_json_relay.py
+COPY --chmod=755 deploy/docker/rov_start.sh /usr/local/bin/uw_start.sh
+ENV ROS_DOMAIN_ID=73
+ENTRYPOINT ["/usr/local/bin/uw_start.sh"]
 
 ARG UW_REVISION=unknown
 LABEL org.opencontainers.image.revision=${UW_REVISION} \

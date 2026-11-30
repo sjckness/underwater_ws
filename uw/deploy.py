@@ -1,6 +1,7 @@
 """`uw deploy work|thor|rov|rov-sim`: bring a machine to this checkout's code.
 
     uw deploy rov [--dry-run] [--yes] [--discover] [--start] [--no-restart]
+    uw deploy hil-pi|fakepi --image [--install-extension] [--dry-run] [--yes]
     uw deploy thor|work [--dry-run] [--yes]
 
 rov (and rov-sim, its test double on linus): the vehicle runs our ROS code only inside the BlueOS ROS 2 extension.
@@ -14,6 +15,17 @@ rov (and rov-sim, its test double on linus): the vehicle runs our ROS code only 
    keeps running; with --start, launch `rov_bringup bringup.launch.py` detached in it.
 Only the extension container and its persistent folder are touched: never blueos-core, never ArduSub's parameters.
 
+--image (targets with `deploy: image`, the bench Pi of the HIL and its fake on linus, docs/HIL_PI.md): our own
+extension image instead of a build on the Pi.
+1. the image `uw image rov` built for the target's arch (uw-rov:<sha>, or uw-rov:<sha>-amd64 for the fake Pi);
+2. safe to touch: the vehicle DISARMED, or no autopilot running, or BlueOS's SITL board waiting for its physics
+   (a bench Pi without the physics up has no heartbeat, and SITL is no vehicle);
+3. ask; `docker save | zstd | ssh '<zstd -d> | docker load'` (no registry, no internet on the Pi), unless the Pi
+   has that image already; retag it as the extension's docker:tag (uw-rov:pi);
+4. first time (--install-extension): kraken's manual install from the target's extension_spec; then each time
+   kraken's restart, which recreates the container from the local image (asked separately, as every BlueOS call);
+5. wait until the container runs the new image, print its revision.
+
 thor / work: they only pull. Over SSH: `git pull --ff-only` in the target's checkout (and, on thor, rebuild the
 stack image). --dry-run prints the commands.
 """
@@ -22,10 +34,12 @@ from __future__ import annotations
 import argparse
 import json
 import shlex
+import subprocess
 import sys
+import time
 
-from . import targets
-from .remote import Remote, RemoteError, require_disarmed
+from . import blueos, image, targets
+from .remote import Remote, RemoteError, require_disarmed, vehicle_state
 
 WS = targets.WS
 
@@ -115,6 +129,91 @@ def deploy_rov(t: dict, args) -> int:
     return 0
 
 
+def require_safe(t: dict, echo=print) -> str:
+    """For a bench target: DISARMED, or no autopilot to arm. Returns what it found; raises otherwise."""
+    url = t.get("blueos_url") or f"http://{t['host']}"
+    try:
+        s = vehicle_state(url)
+    except RemoteError:
+        s = {"armed": False, "live": False, "system_status": None, "frequency_hz": 0}
+    if s["armed"]:
+        raise RemoteError("the vehicle is ARMED: disarm it first (nothing was changed)")
+    if s["live"]:
+        echo(f"  vehicle: disarmed, heartbeat live ({s['system_status']}, {s['frequency_hz']} Hz)")
+        return "disarmed"
+    try:
+        b = blueos.board(url)
+    except blueos.BlueOSError as e:
+        raise RemoteError(f"no heartbeat and BlueOS does not answer ({e}): cannot tell (nothing was changed)") from e
+    if b is None:
+        echo("  vehicle: no autopilot running on BlueOS (nothing that could be armed)")
+        return "no autopilot"
+    if blueos.is_sitl(b):
+        echo(f"  vehicle: BlueOS's SITL ({b.get('platform')}) without a heartbeat: waiting for its physics, not a vehicle")
+        return "sitl stalled"
+    raise RemoteError(f"no live HEARTBEAT and the board is {b.get('name')}: cannot confirm it is disarmed "
+                      "(nothing was changed)")
+
+
+def _remote_image_id(r: Remote, ref: str) -> str:
+    return r.sh(f"{r.docker()} image inspect -f '{{{{.Id}}}}' {shlex.quote(ref)} 2>/dev/null || true").strip()
+
+
+def deploy_image(t: dict, args) -> int:
+    r = Remote(t, dry_run=args.dry_run)
+    url = t.get("blueos_url") or f"http://{t['host']}"
+    spec = json.loads((WS / t["extension_spec"]).read_text())
+    arch = t.get("arch", "arm64")
+    ref = f"uw-rov:{image.tag_for('rov', f'linux/{arch}')}"
+    ext_ref = f"{spec['docker']}:{spec['tag']}"
+    container = blueos.extension_container(spec["docker"], spec["tag"])
+    print(f"uw deploy {t['name']}: {r.where()}, image {ref} -> {ext_ref} ({container}){' (dry run)' if args.dry_run else ''}")
+    local_id = image.image_id(ref)
+    if not local_id:
+        raise RemoteError(f"no local image {ref}: build it first with `python -m uw image rov --platform linux/{arch}`")
+    got_arch = subprocess.run(["docker", "image", "inspect", "-f", "{{.Architecture}}", ref], capture_output=True,
+                              text=True).stdout.strip()
+    if got_arch != arch:
+        raise RemoteError(f"{ref} is {got_arch}, the target is {arch}")
+    require_safe(t)
+    installed = any(e.get("identifier") == spec["identifier"] for e in blueos.installed_extensions(url))
+    if not installed and not args.install_extension:
+        raise RemoteError(f"extension {spec['identifier']} is not installed on {url}: the first deploy needs "
+                          "--install-extension (kraken's manual install)")
+    same = _remote_image_id(r, ref) == local_id
+    print(f"  plan: {'(the target has ' + ref + ' already) ' if same else 'copy ' + ref + ', '}"
+          f"tag it {ext_ref}, " + ("install the extension" if not installed else "restart the extension")
+          + ", wait for the new container")
+    if not confirm(f"Deploy {ref} to {r.where()}?", args.yes or args.dry_run):
+        return 1
+    if not same:
+        r.load_image(ref, t.get("image_compress", "zstd"))
+    r.sh(f"{r.docker()} tag {shlex.quote(ref)} {shlex.quote(ext_ref)}", mutating=True)
+    api = blueos.BlueOS(url, lambda q: confirm(q, args.yes), dry_run=args.dry_run)
+    if not installed:
+        api.install_extension(spec)
+    else:
+        require_safe(t)                          # again, right before the container goes
+        api.restart_extension(spec["identifier"])
+    if args.dry_run:
+        print("uw deploy: done (dry run: nothing changed)")
+        return 0
+    want = _remote_image_id(r, ext_ref)
+    for _ in range(90):                          # kraken's loop recreates it within ~5 s
+        cur = r.sh(f"{r.docker()} inspect -f '{{{{.State.Running}}}} {{{{.Image}}}}' {shlex.quote(container)} "
+                   "2>/dev/null || true").strip()
+        if cur == f"true {want}":
+            break
+        time.sleep(2)
+    else:
+        raise RemoteError(f"{container} is not running {ext_ref} ({want[:19]}) after 3 min: `{cur}`")
+    rev = r.sh(f"{r.docker()} image inspect -f '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' "
+               f"{shlex.quote(ext_ref)}").strip()
+    print(f"  {container} runs {ext_ref} = {ref} (revision {rev})")
+    print("uw deploy: done")
+    return 0
+
+
 def deploy_pull(t: dict, args) -> int:
     """work / thor: they never commit; they fast-forward to origin/main (or the target's branch)."""
     r = Remote(t, dry_run=args.dry_run)
@@ -144,16 +243,23 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--discover", action="store_true", help="rov: find container and paths, write <target>.local")
     ap.add_argument("--start", action="store_true", help="rov: launch rov_bringup after the restart")
     ap.add_argument("--no-restart", action="store_true", help="rov: build only, keep the container running")
+    ap.add_argument("--image", action="store_true", help="deploy our extension image (targets with deploy: image)")
+    ap.add_argument("--install-extension", action="store_true", help="--image: the first time, install it in kraken")
     args = ap.parse_args(argv)
     try:
         t = targets.load(args.target)
         kind = t.get("kind", args.target)
+        if kind == "rov" and (args.image or t.get("deploy") == "image"):
+            if t.get("deploy") != "image":
+                print(f"uw deploy: target {args.target!r} is not an image target (deploy: image)", file=sys.stderr)
+                return 2
+            return deploy_image(t, args)
         if kind == "rov":
             return deploy_rov(t, args)
         if kind in ("work", "thor", "pull"):
             return deploy_pull(t, args)
         print(f"uw deploy: target {args.target!r} has kind {kind!r}: rov | work | thor", file=sys.stderr)
         return 2
-    except (RemoteError, targets.TargetError) as e:
+    except (RemoteError, targets.TargetError, blueos.BlueOSError) as e:
         print(f"uw deploy: {e}", file=sys.stderr)
         return 1

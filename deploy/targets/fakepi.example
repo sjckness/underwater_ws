@@ -1,0 +1,49 @@
+# The fake Pi on linus (deploy/docker/hil_pi/compose.yaml, deploy/hil/pi/fakepi.sh): the bench Pi's software in a
+# docker-in-docker container, to try every step of hil-pi first. Commands run with `docker exec` into it.
+# Copy what differs into fakepi.local (not in git).
+kind: rov
+transport: docker
+host_container: uw-hilpi-fakepi
+host: 172.31.251.2
+blueos_url: http://172.31.251.2
+docker: docker                          # the fake Pi's own daemon (inside the container)
+sudo: ""
+arch: amd64
+
+deploy: image                           # uw deploy hil-pi --image: docker save | zstd | ssh docker load, kraken restart
+image_compress: none                    # docker exec: no network in between
+extension_spec: robot/bluerov2/blueos/extensions/uw_rov.json
+container: extension-uwrovpi            # kraken's name for uw-rov:pi
+persistent_host: /usr/blueos/extensions/ros2
+persistent_container: /root/persistent_ws
+ros_setup: /root/uw_ws/install/setup.bash     # the image's workspace (not persistent_ws: nothing is built on the Pi)
+
+vehicle: rov1
+fcu_url: tcp://127.0.0.1:5777
+ros_domain_id: 73
+
+hil:
+  physics_bind: 172.31.251.1           # linus on the bridge uw-hilpi0
+  physics_port: 9002
+  relay_listen: 127.0.0.1:9002          # where BlueOS's SITL (--model JSON) sends
+  sitl_platform: x86_64
+  foxglove_port: 8765
+
+smoke:
+  duration_s: 5
+  wait_s: 10
+  cpu_max_percent: 95                   # linus, not a Pi: proves the check runs
+  temp_max_c: 95
+  foxglove_port: 8765
+  topics:
+    /{vehicle}/mavros/state: 0.5
+    /{vehicle}/mavros/imu/data: 8                  # streamed at 10 Hz: a floor at exactly 10 fails at 9.98
+    /{vehicle}/mavros/imu/static_pressure: 2
+    /{vehicle}/mavros/rc/out: 2
+
+logs:
+  bin_dir: /root/.config/blueos/ardupilot-manager/firmware/logs   # SITL's .BIN land here too (docs/HIL_PI.md)
+  bin_sudo: false
+  bag_dir: /usr/blueos/extensions/ros2/bags
+  bag_sudo: false
+  dest: ~/.cache/uw/hil/fakepi/pulled

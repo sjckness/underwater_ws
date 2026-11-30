@@ -1,0 +1,49 @@
+# The bench Raspberry Pi 5 of the HIL (docs/HIL_PI.md): BlueOS 1.4.7 64 bit, no Navigator, ArduSub SITL run by BlueOS
+# (board SITL, frame JSON), our extension uw.rov from deploy/docker/Dockerfile.rov, the physics on linus.
+# Copy what differs into hil-pi.local (not in git).
+kind: rov
+host: 192.168.2.2
+user: pi
+ssh_port: 22
+blueos_url: http://192.168.2.2
+docker: docker                          # "sudo -n docker" if pi is not in the docker group (check on the Pi)
+sudo: sudo -n
+arch: arm64
+
+deploy: image                           # uw deploy hil-pi --image: docker save | zstd | ssh docker load, kraken restart
+image_compress: zstd                    # zstd | gzip | none: the Pi needs the decompressor (check: `zstd --version`)
+extension_spec: robot/bluerov2/blueos/extensions/uw_rov.json
+container: extension-uwrovpi            # kraken's name for uw-rov:pi
+persistent_host: /usr/blueos/extensions/ros2
+persistent_container: /root/persistent_ws
+ros_setup: /root/uw_ws/install/setup.bash     # the image's workspace (not persistent_ws: nothing is built on the Pi)
+
+vehicle: rov1
+fcu_url: tcp://127.0.0.1:5777
+ros_domain_id: 73
+
+hil:
+  physics_bind: 192.168.2.1             # linus on the tether: the relay on the Pi sends here
+  physics_port: 9002
+  relay_listen: 127.0.0.1:9002          # where BlueOS's SITL (--model JSON) sends
+  sitl_platform: armhf                  # deploy/hil/pi/sitl_fetch.py: armhf (what BlueOS 1.4.7 uses on ARM) | x86_64
+  foxglove_port: 8765
+
+smoke:
+  duration_s: 5
+  wait_s: 10
+  cpu_max_percent: 80
+  temp_max_c: 75
+  foxglove_port: 8765
+  topics:
+    /{vehicle}/mavros/state: 0.5
+    /{vehicle}/mavros/imu/data: 8                  # streamed at 10 Hz: a floor at exactly 10 fails at 9.98
+    /{vehicle}/mavros/imu/static_pressure: 2
+    /{vehicle}/mavros/rc/out: 2
+
+logs:
+  bin_dir: /root/.config/blueos/ardupilot-manager/firmware/logs   # SITL's .BIN land here too (docs/HIL_PI.md)
+  bin_sudo: true
+  bag_dir: /usr/blueos/extensions/ros2/bags
+  bag_sudo: true
+  dest: /HDD2T/data/hil_pi

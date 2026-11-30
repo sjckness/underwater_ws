@@ -1,5 +1,6 @@
-"""Commands on a target machine: over SSH (the vehicle's Pi, the Thor), or locally (`transport: local`, the rov-sim
-test environment on linus). Also the vehicle's state, read through BlueOS's mavlink2rest (HTTP, read-only).
+"""Commands on a target machine: over SSH (the vehicle's Pi, the Thor), locally (`transport: local`, the rov-sim
+test environment on linus), or in a container (`transport: docker`, `docker exec` into the fake Pi of the HIL,
+deploy/docker/hil_pi/compose.yaml). Also the vehicle's state, read through BlueOS's mavlink2rest (HTTP, read-only).
 
 Nothing here sends MAVLink: the armed check is a GET of the last HEARTBEAT that BlueOS already received.
 """
@@ -23,7 +24,10 @@ class RemoteError(RuntimeError):
 class Remote:
     def __init__(self, target: dict, dry_run: bool = False, echo=print):
         self.t = target
-        self.local = target.get("transport", "ssh") == "local"
+        self.transport = target.get("transport", "ssh")
+        if self.transport not in ("ssh", "local", "docker"):
+            raise RemoteError(f"target {target.get('name')}: transport must be ssh | local | docker, not {self.transport!r}")
+        self.local = self.transport == "local"
         self.dry = dry_run
         self.echo = echo
 
@@ -42,7 +46,15 @@ class Remote:
         return os.path.expanduser(str(p)) if self.local else str(p)
 
     def where(self) -> str:
+        if self.transport == "docker":
+            return f"container {self.t['host_container']}"
         return "local" if self.local else f"{self.t.get('user', '')}@{self.t['host']}"
+
+    def argv(self, script: str) -> list[str]:
+        """The local command that runs ``script`` on the target."""
+        if self.transport == "docker":          # the fake Pi is Alpine: sh, not bash
+            return ["docker", "exec", "-i", str(self.t["host_container"]), "sh", "-c", script]
+        return ["bash", "-c", script] if self.local else [*self.ssh_argv(), script]
 
     def sh(self, script: str, check: bool = True, capture: bool = True, mutating: bool = False,
            timeout: float | None = 120) -> str:
@@ -50,7 +62,7 @@ class Remote:
         if self.dry and mutating:
             self.echo(f"  [dry-run] {self.where()}$ {script}")
             return ""
-        argv = ["bash", "-c", script] if self.local else [*self.ssh_argv(), script]
+        argv = self.argv(script)
         try:
             p = subprocess.run(argv, text=True, capture_output=capture, timeout=timeout)
         except subprocess.TimeoutExpired as e:
@@ -67,8 +79,28 @@ class Remote:
         """A bash -lc snippet inside a container on the target."""
         return self.sh(f"{self.docker()} exec {shlex.quote(container)} bash -lc {shlex.quote(script)}", **kw)
 
+    def load_image(self, ref: str, compress: str = "zstd") -> None:
+        """Copy the local image ``ref`` into the target's docker: ``docker save | <compress> | <target> '<decompress> |
+        docker load'``, so the target needs no registry and no internet. ``compress``: zstd | gzip | none (the
+        target needs the matching decompressor). A local target already has it."""
+        if self.local:
+            return
+        comp = {"zstd": ("zstd -T0 -3 -q", "zstd -dq"), "gzip": ("gzip -1", "gzip -d"), "none": ("cat", "cat")}[compress]
+        remote = f"{comp[1]} | {self.docker()} load"
+        cmd = f"docker save {shlex.quote(ref)} | {comp[0]} | {shlex.join(self.argv(remote))}"
+        self.echo(f"  $ {cmd}")
+        if self.dry:
+            self.echo("    [dry-run] not run")
+            return
+        p = subprocess.run(["bash", "-o", "pipefail", "-c", cmd], text=True, capture_output=True)
+        if p.returncode != 0:
+            raise RemoteError(f"image copy failed (exit {p.returncode}): {(p.stderr or p.stdout).strip()[-600:]}")
+        self.echo("    " + (p.stdout.strip().splitlines() or ["loaded"])[-1])
+
     def rsync(self, src: str, dst: str, extra: list[str] = (), pull: bool = False, sudo: bool = False) -> None:
         """rsync between here and the target. ``pull``: dst is local, src is on the target. Never deletes on a pull."""
+        if self.transport == "docker":
+            raise RemoteError(f"{self.where()}: rsync is not supported over transport docker (use the image deploy)")
         argv = ["rsync", "-a", "--human-readable", *extra]
         if self.dry:
             argv.append("--dry-run")
