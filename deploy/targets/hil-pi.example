@@ -3,10 +3,13 @@
 # Copy what differs into hil-pi.local (not in git).
 kind: rov
 host: 192.168.2.2
-user: pi
+user: andreas                           # the bench SD has no "pi": Raspberry Pi Imager reused its saved settings
+                                        # (hostname "home", user andreas, in the docker group, sudo without password)
 ssh_port: 22
+ssh_options: ["-o", "HostKeyAlias=hil-pi"]   # the ROV's Pi is 192.168.2.2 too, with another host key: this
+                                          # Pi's key is in known_hosts as "hil-pi" (Host hil-pi, docs/HIL_PI.md)
 blueos_url: http://192.168.2.2
-docker: docker                          # "sudo -n docker" if pi is not in the docker group (check on the Pi)
+docker: docker                          # "sudo -n docker" if the user is not in the docker group
 sudo: sudo -n
 arch: arm64
 

@@ -61,8 +61,31 @@ conterrebbe quella pausa, e il relay misurerebbe la pausa invece del link.
 ## Una volta sola per Pi
 
 ```bash
-# linus: regola del firewall (ufw ha INPUT in DROP), la dai tu
-sudo ufw allow in on enx00e04c360322 from 192.168.2.2 to any port 9002 proto udp
+# linus: 192.168.2.1 sull'interfaccia del cavo della Pi. Sul banco il 2026-12-01 la Pi è su enp5s0 (il cavo
+# di Thor, profilo thor-link): l'indirizzo si aggiunge solo a runtime, il profilo non cambia, e sparisce alla
+# riconnessione o al riavvio. Con l'adattatore USB (enx00e04c360322) c'è già il profilo "bluerov"
+nmcli device modify enp5s0 +ipv4.addresses 192.168.2.1/24
+
+# linus: regola del firewall (ufw ha INPUT in DROP), la dai tu, sull'interfaccia del cavo. Serve solo al
+# JSON che arriva dalla Pi: SSH e HTTP verso la Pi partono da linus e passano già
+sudo ufw allow in on enp5s0 from 192.168.2.2 to any port 9002 proto udp
+
+# SSH: la Pi del ROV e questa hanno lo stesso 192.168.2.2 ma chiavi diverse. La chiave di questa sta in
+# known_hosts sotto il nome "hil-pi" (ssh_options del target), quella del ROV resta com'è. L'utente è andreas:
+# sulla SD da banco "pi" non esiste, perché Raspberry Pi Imager ha riusato le impostazioni salvate (hostname
+# "home", utente andreas, nel gruppo docker, sudo senza password)
+cat >> ~/.ssh/config <<'EOF'
+
+Host hil-pi
+    HostName 192.168.2.2
+    User andreas
+    HostKeyAlias hil-pi
+EOF
+ssh-copy-id hil-pi
+
+# backup prima di toccare la scheda (sulla Pi legge soltanto). MAVLINK esplicito: senza, lo script proverebbe
+# anche udpin:0.0.0.0:14550 su linus, dove può arrivare l'heartbeat della piscina
+ROV=hil-pi MAVLINK=udpout:192.168.2.2:14550 ~/Desktop/backup_bluos/backup_bluerov.sh /HDD2T/data/bluerov-backups/pi5-banco
 
 # l'immagine dell'estensione per la Pi (arm64; su linus serve il binfmt di QEMU, vedi "Problemi")
 python -m uw image rov
@@ -153,11 +176,19 @@ Senza la Pi, solo SITL e fisica su linus: `uw hil local up`, poi
 ## Problemi noti
 
 1. **Pacchetto perso = ArduSub fermo 1 s.** Vedi "Architettura". Va misurato sul cavo vero.
-2. **SITL armhf sulla Pi 5.** BlueOS 1.4.7 usa `SITL_arm_linux_gnueabihf` (32 bit, statico) su qualsiasi ARM. Un
-   kernel Pi 5 con pagine da 16K (`kernel_2712`) di solito non esegue programmi a 32 bit. Da controllare sulla Pi:
-   `getconf PAGESIZE`, `uname -r`, `zcat /proc/config.gz | grep CONFIG_COMPAT`, e la riga `kernel=` in
-   `config.txt`. Ripiego: un ArduSub SITL aarch64 4.7.2 cross-compilato su linus, caricato con la stessa API (che
-   accetta ELF aarch64 con board type SITL). **Ancora da fare.**
+2. **SITL armhf sulla Pi 5 con pagine da 16K: funziona.** BlueOS 1.4.7 usa `SITL_arm_linux_gnueabihf` (32 bit)
+   su qualsiasi ARM, e la Pi da banco ha il kernel `6.6.31+rpt-rpi-2712` con `getconf PAGESIZE` = 16384. Il
+   binario però parte (provato il 2026-12-01 in `/tmp` sulla Pi: `--help`, poi `--model JSON` fino a "No JSON sensor
+   message received"), per due motivi:
+   - il kernel ha `CONFIG_COMPAT=y`;
+   - il binario è statico e i suoi segmenti `LOAD` sono allineati a 64K (`readelf -lW`), quindi si caricano anche
+     con pagine da 16K.
+
+   Ripieghi, se una versione futura non partisse:
+   - un SITL aarch64 compilato su linus. L'"Upload firmware file" di BlueOS lo accetta: `_validate_elf` in
+     `firmware/FirmwareInstall.py` vuole un ELF della stessa architettura del sistema (o ARM su AArch64) con board
+     type SITL;
+   - `kernel=kernel8.img` (pagine da 4K) in `config.txt`, solo dopo averlo chiesto.
 3. **`.BIN` del SITL nella cartella dei log veri.** Su una Pi con Navigator, `uw logs pull` li scaricherebbe come
    log del veicolo. Si distinguono dal board type SITL dentro il log: **ancora da etichettare**.
 4. **All'avvio il SITL manda PWM 0 per circa 1 s.** Prima di `1f4ba01` il nostro modello T200 lo leggeva come
