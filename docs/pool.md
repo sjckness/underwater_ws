@@ -499,6 +499,85 @@ passaggi, mai un disarmo. La prova con il vero Cockpit e il gamepad resta da far
 - Il picco all'accensione della corrente (28 cm sulla stima, con il guadagno del joystick a 0,5) è più alto di quello
   di POSHOLD (12,6 cm): un keeper più rigido (ω 1,3) lo dimezza nel modello. Il confronto vero è del banco.
 
+## Banco di station keeping 2 × 2 (M12 P9)
+
+Confronta i due controllori (POSHOLD di ArduSub e il keeper ROS) con i due DVL (A50 e Nucleus1000) sotto correnti di
+velocità e direzione diverse. Gira dall'host della simulazione: `sim/tools/bench.py`.
+
+```bash
+python3 sim/tools/bench.py plan --grid smoke                         # le prove, senza far niente
+python3 sim/tools/bench.py session --grid smoke                      # circa 15 min
+python3 sim/tools/bench.py session --grid station_keeping            # circa 3,7 h; --resume output/bench/<dir>
+python3 sim/tools/bench.py report output/bench/<dir>                 # rifà tabelle e grafici
+```
+
+**Cosa deve essere già su.** Lo stack dello scenario C (BlueOS locale, `blueos-local`) e l'estensione ROS rov-sim con
+MAVROS in controllo e il keeper (`uw deploy rov-sim --start`). La fisica no: la gestisce il banco, e se ne trova una
+accesa si ferma (`--keep-physics` per usare quella).
+
+**Un blocco per DVL**, nell'ordine che la trappola dell'EKF richiede:
+1. riavvia la fisica senza Isaac con il preset del DVL (`python -m uw py -m vehicles.common.physics_proc
+   [--preset nucleus]`);
+2. ricrea SITL con l'eeprom cancellata e i parametri del banco: `pool.parm`, `nucleus.parm` per il Nucleus, e
+   `bench.parm`, che mette `JS_GAIN_DEFAULT 1.0`;
+3. lascia accesa solo l'estensione BlueOS di quel DVL;
+4. configura BlueOS (`pool_blueos_setup.py --dvl | --nucleus --mavros-endpoint`);
+5. fa i controlli: prua di ArduSub su quella vera entro 3° per 5 s, DVL agganciato, keeper vivo e al posto di
+   pilota.
+
+**Una prova** (controllore × velocità × direzione rispetto alla prua × ripetizione):
+1. **Reset:** acqua ferma, ALT_HOLD, keeper in neutral, ROV al centro della vasca alla profondità del banco
+   (`reposition` di simctl, solo orizzontale), |v| < 2 cm/s.
+2. **Aggancio:** POSHOLD con il keeper in neutral, oppure il keeper in hold. Così gli stick arrivano dalla stessa
+   fonte in tutte e due le celle.
+3. **Sequenza:** `base_s` di acqua ferma, la corrente con una rampa di `ramp_s`, `hold_s` di corrente, poi la
+   corrente spenta e `recovery_s` di recupero.
+4. **Abort** se il ROV va oltre 2,5 m dal punto, se spinge il limite morbido, o se cambiano il modo o l'armamento.
+
+La direzione è rispetto alla prua: 0 = da poppa, 90 = da sinistra, 180 = di prua.
+
+**Le metriche** (`sim/tools/bench_metrics.py`, numpy) vengono dalla verità di simctl a 50 Hz:
+- errore orizzontale RMS, massimo e p95 per finestra, con l'offset a regime lungo e attraverso la corrente;
+- tempo di assestamento;
+- errore di prua e di profondità;
+- sforzo: Σ|T| dt e Σ|T|^1,5 dt;
+- saturazione;
+- **deriva della stima** dalla verità: è ciò che separa il DVL dal controllo, perché l'EKF è lo stesso per i due
+  controllori;
+- aggancio del DVL.
+
+**Uscita:** `output/bench/<UTC>_<git>/`, con dentro:
+- `session.json`;
+- `trials.csv`, una riga per prova, scritta appena la prova finisce: `--resume` riparte da lì;
+- `series/<prova>.csv.gz`;
+- `plots/` (heatmap velocità × direzione, polari, barre a 0,25 e 0,4 m/s);
+- `report.md`.
+
+**Misurato** (2026-11-30, linus, `--grid smoke`, una sessione da sola dall'inizio al report: **10,5 minuti**, 8 prove
+su 8):
+
+| Controllore | DVL | Corrente | RMS a regime | Picco | Deriva della stima |
+|---|---|---|---|---|---|
+| POSHOLD | A50 | ferma | 6,0 cm | 6,9 cm | 10,2 cm |
+| keeper | A50 | ferma | 7,6 cm | 8,9 cm | 8,0 cm |
+| POSHOLD | A50 | 0,3 m/s da sinistra | 7,5 cm | 10,3 cm | 16,5 cm |
+| keeper | A50 | 0,3 m/s da sinistra | 5,4 cm | 31,2 cm | 9,9 cm |
+| POSHOLD | Nucleus1000 | ferma | 11,7 cm | 14,9 cm | 17,7 cm |
+| keeper | Nucleus1000 | ferma | 4,9 cm | 5,9 cm | 5,2 cm |
+| POSHOLD | Nucleus1000 | 0,3 m/s da sinistra | 9,1 cm | 18,1 cm | 7,8 cm |
+| keeper | Nucleus1000 | 0,3 m/s da sinistra | 7,5 cm | 28,9 cm | 3,4 cm |
+
+- Una prova per cella: le differenze a regime sono dentro la deriva della stima, che vale 3–18 cm per prova.
+- Quello che si vede già è il picco all'accensione della corrente: il keeper (ω 1,0 rad/s) arriva a circa 30 cm,
+  POSHOLD a 10–18 cm.
+- Il confronto vero lo fa la griglia completa, con le ripetizioni.
+
+Due correzioni venute fuori facendo girare il banco:
+- **Il reset.** ALT_HOLD tiene la profondità di ArduSub, il cui zero è il baro calibrato con il ROV a galla. La
+  profondità vera si ferma qualche cm sopra il target, quindi il reset ora chiede "fermo e vicino", non "entro 5 cm".
+- **Il keeper dopo un riavvio di SITL.** Dopo il riavvio il keeper credeva di avere ancora il posto di pilota (il
+  riavvio dura meno del timeout di 10 s di MAVROS). Ora a ogni blocco il banco lo mette in off e poi in neutral.
+
 ## Riconoscimento con YOLO
 
 `ros/src/yolo_detector` fa girare un modello Ultralytics sulla camera di bordo, sull'host con ROS 2 Jazzy. Legge lo stesso stream H.264 che BlueOS passa a Cockpit (`rtsp://127.0.0.1:8654/rov`), quindi:

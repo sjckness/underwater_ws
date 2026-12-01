@@ -366,6 +366,21 @@ Reused from `~/isaac_ws` (copied, not imported; that repo is the F1Tenth sim):
      DVL; the true error is dominated by the estimate's dead-reckoning drift (about 2 mm/s at rest with both DVLs:
      the DVL model's slow bias, 1 mm/s, UNVERIFIED), which POSHOLD shares: the bench reports both. A 30 min
      handover with a stand-in for Cockpit sending its sticks all along: 57 switches, never disarmed.
+  9. **2 x 2 bench** (P9, `sim/tools/bench.py`, host side): controllers {POSHOLD, the keeper} x DVLs {A50, Nucleus}
+     x current speed x direction relative to the heading. One block per DVL: the headless physics with the DVL's
+     preset (no Isaac), SITL recreated with a wiped eeprom and `bench.parm` (JS_GAIN_DEFAULT 1.0, so the keeper gets
+     the full 130 N), only that DVL's BlueOS extension, BlueOS set up, then a preflight (heading within 3 deg for 5 s,
+     DVL locked, keeper in the seat). A trial: reset (still water, ALT_HOLD, keeper neutral, simctl reposition to the
+     middle, depth by msg 86, |v| < 2 cm/s), engage (POSHOLD with the keeper in neutral, or the keeper in hold: the
+     same stick source either way), base / ramp / hold / ramp / recovery, abort at 2.5 m, on the soft bound, or on a
+     mode or arming change. Truth at 50 Hz from simctl, ArduSub's estimate from LOCAL_POSITION_NED, the DVL's lock
+     counters; metrics in numpy (`bench_metrics.py`: RMS / max / p95 per window, offset along and across the current,
+     settling, heading and depth error, effort sum|T| and sum|T|^1.5, saturation, the estimate's drift from the
+     truth, lock fraction). Output `output/bench/<UTC>_<git>/` (session.json, trials.csv appended per trial so
+     `--resume` continues, series/*.csv.gz, plots, report.md). Grids `sim/config/bench/`: smoke (8 trials, ~16 min)
+     and station_keeping (6 speeds x 5 directions, still water once: 104 trials, ~3.7 h). Smoke (2026-11-30): one unattended session, report
+     included, 10.5 min, 8/8 trials; with one trial per cell the steady-state differences are inside the estimate's
+     drift (3-18 cm per trial), the onset peak is not: the keeper ~30 cm, POSHOLD 10-18 cm. The full grid is next.
 - **M10 Baseline leak detector on v0.2**: the dataset exists, so the detector that justifies it comes next; it is
   also what tells us which labels and which v0.3 changes matter.
   - **Baseline**: single-frame segmentation on `mask_geom` (the geometric label, free of sidelobe leakage) from the

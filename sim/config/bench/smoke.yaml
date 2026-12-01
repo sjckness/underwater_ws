@@ -1,0 +1,12 @@
+# M12 P9: the bench's smoke grid, ~15 min: every cell of the 2 x 2 once in still water and once in 0.3 m/s from port.
+#   python3 sim/tools/bench.py session --grid smoke
+controllers: [poshold, keeper]
+dvls: [a50, nucleus]
+speeds_mps: [0.0, 0.3]
+directions_deg: [90]
+repeats: 1
+depth_m: 2.0
+center: [25.0, 12.5]
+heading_enu_deg: 90.0
+timing: {base_s: 10, ramp_s: 3, hold_s: 30, recovery_s: 10, steady_s: 15}
+abort: {error_m: 2.5}
