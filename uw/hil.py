@@ -158,6 +158,26 @@ class Pi:
                                  dry_run=getattr(args, "dry_run", False))
         self.physics = Physics(t["name"], self.h.get("physics_bind", "192.168.2.1"), self.h.get("physics_port", 9002),
                                presets=getattr(args, "preset", None) or [])
+        # --isaac: the physics is the one inside `uw pool --preset <world> --preset hil_pi` (Isaac draws the scene and
+        # streams the camera); uw hil neither starts nor stops it and reads it over its control channel (simctl)
+        self.isaac = bool(getattr(args, "isaac", False))
+        self.simctl = self.h.get("simctl", "127.0.0.1:9031")
+
+    def physics_stats(self) -> dict | None:
+        """The physics' link statistics: ours (the stats file), or with --isaac the pool app's over simctl."""
+        if not self.isaac:
+            return self.physics.stats() if self.physics.pid() else None
+        sys.path.insert(0, str(WS))
+        from vehicles.common.simctl_client import SimCtl, SimCtlError
+        try:
+            with SimCtl(self.simctl, timeout_s=2.0) as sim:
+                st = sim.stats()
+        except (OSError, SimCtlError):
+            return None
+        if st.get("step_ms"):
+            st["step_ms"].setdefault("p99", st["step_ms"].get("p95"))   # simctl reports p95: shown in the p99 column
+        st["age_s"] = 0.0
+        return st
 
     # ---- read-only facts
     def sitl_args(self) -> str:
@@ -206,8 +226,8 @@ class Pi:
             f["armed"] = bool(int(hb["message"]["base_mode"]["bits"]) & 128)
         f["extension"] = self.extension_running()
         f["relay"] = self.relay_stats()
-        f["physics"] = self.physics.stats() if self.physics.pid() else None
-        f["world"] = self.physics.world()
+        f["physics"] = self.physics_stats()
+        f["world"] = "isaac (uw pool)" if self.isaac else self.physics.world()
         return f
 
     def require_sitl(self) -> None:
@@ -286,7 +306,15 @@ class Pi:
         if not self.extension_running():
             raise RemoteError(f"{self.container} is not running: `uw deploy {self.t['name']} --image` first")
         fresh = self.physics.pid() is None
-        if fresh:
+        if self.isaac:
+            if self.physics.pid() is not None:
+                raise RemoteError("uw hil's own physics runs too: `uw hil pi down` first (one physics per SITL)")
+            if self.physics_stats() is None:
+                raise RemoteError(f"no physics answers on {self.simctl}: start Isaac first, e.g. "
+                                  "`python -m uw pool --preset gate30 --preset hil_pi`")
+            print(f"  physics: Isaac's (uw pool), control channel {self.simctl}")
+            fresh = True                          # it has just started: SITL restarts with it (the EKF trap)
+        elif fresh:
             self.physics.start(self.args.dry_run)
         elif self.physics.world() != self.physics.presets:
             raise RemoteError(f"the physics runs world {self.physics.world() or ['pool']}, not "
@@ -312,7 +340,7 @@ class Pi:
         print("  waiting for packets and a heartbeat ...")
         for _ in range(60):
             time.sleep(1)
-            ps, hb = self.physics.stats(), blueos.message(self.url, "HEARTBEAT")
+            ps, hb = self.physics_stats(), blueos.message(self.url, "HEARTBEAT")
             if ps and ps.get("packets", 0) > 400 and hb and hb.get("message"):
                 break
         return self.status()
@@ -324,7 +352,10 @@ class Pi:
             print(f"  change: stop the relay\n    {self.r.where()}$ {cmd}")
             if not self.args.dry_run and confirm("Stop the relay?", self.args.yes):
                 self.r.sh(cmd, check=False)
-        self.physics.stop(self.args.dry_run)
+        if self.isaac:
+            print("  physics: Isaac's, left alone (stop `uw pool` with Ctrl-C)")
+        else:
+            self.physics.stop(self.args.dry_run)
         print("  (SITL now waits for its physics and prints 'resending servos' every second: harmless)")
         return 0
 
@@ -367,7 +398,7 @@ class Pi:
         if st:
             row["container_cpu_pct"] = float(st.split()[0].rstrip("%"))
             row["container_mem"] = " ".join(st.split()[1:])
-        rel, phy = self.relay_stats() or {}, self.physics.stats() or {}
+        rel, phy = self.relay_stats() or {}, self.physics_stats() or {}
         for k in ("p50", "p99", "max"):
             row[f"relay_rtt_{k}_ms"] = (rel.get("rtt_ms") or {}).get(k)
         row.update(relay_rate_hz=rel.get("rate_hz"), relay_resends=rel.get("resends"), physics_rate_hz=phy.get("rate_hz"),
@@ -611,6 +642,9 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--every", type=float, default=None,
                     help="measure, bench: seconds between samples (default 10, bench 5)")
     ap.add_argument("--no-record", action="store_true", help="bench: no bag")
+    ap.add_argument("--isaac", action="store_true",
+                    help="pi up/down/status/bench: the physics is Isaac's (`uw pool --preset WORLD --preset hil_pi`): "
+                         "not started or stopped here, read over its control channel (hil.simctl, 127.0.0.1:9031)")
     ap.add_argument("--preset", action="append", default=[], metavar="NAME",
                     help="up: the world for the physics, e.g. gate30 (sim/config/pool/presets/*/NAME.yaml); repeatable")
     ap.add_argument("--no-pull", action="store_true", help="bench: leave the bag on the Pi")
