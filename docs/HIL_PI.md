@@ -126,6 +126,23 @@ python3 sim/tools/simctl.py --addr 127.0.0.1:9031 gate --speed -0.6 --ramp 10   
 `hil_pi` resta sempre l'ultimo preset, quindi le impostazioni del collegamento vincono su quelle del mondo.
 `status` riporta il mondo in uso. Se la fisica gira già in un altro mondo, `up` si rifiuta di partire.
 
+**Con Isaac (scena e camera).** In questo modo la fisica è quella dell'app della piscina, non quella di `uw hil`:
+
+```bash
+python -m uw hil pi down                    # (oppure solo la fisica di uw hil: il relay può restare acceso)
+python -m uw pool --preset gate30 --preset hil_pi --set stream.url=rtsp://127.0.0.1:8654/hil
+python -m uw hil pi up --isaac              # relay, poi riavvio dell'autopilota con la fisica di Isaac
+# una volta per Pi: la camera in BlueOS come sorgente "Redirect" (sim/tools/pool_blueos_setup.py, set_stream)
+#   rtsp://192.168.2.1:8654/hil  ->  Cockpit. Su linus si vede anche in http://localhost:8889/hil
+```
+
+Lo stream va sul mediamtx della piscina, con un percorso suo (`/hil`). `status`, `measure` e `bench` con `--isaac`
+leggono la fisica dal suo canale di controllo (127.0.0.1:9031): lo step viene dato come p95.
+
+Il 2026-12-01 con gate30 il collegamento ha tenuto 400 Hz, con giro p50 1,5 / p99 3,5–4,3 ms, step p50 1,2–1,3 ms e
+nessun reinvio dopo l'avvio; `fly` ha passato 13/13. C'era anche l'Isaac della piscina M12 sulla stessa RTX 3080:
+7,8 GB di VRAM su 10, GPU al 100 %.
+
 Con `gate30` la corrente del portone raddoppia il costo di un passo: 578 µs contro 292, misurati su linus il
 2026-12-01. Sta ancora nei 2,5 ms per frame a 400 Hz. Isaac (camera, grafica) e la piscinona non sono ancora
 collegati all'HIL.
