@@ -8,6 +8,8 @@
     uw hil pi down     [--target T] [--yes] [--dry-run]  relay and physics off (the board stays SITL)
     uw hil pi fly      [--target T]                      sim/tools/pool_smoke.py through BlueOS: refuses unless SITL
     uw hil pi measure  [--target T] [--minutes 15]       CPU, temperature, throttling, link: output/hil_pi/<stamp>.*
+    uw hil pi bench    [--target T] [--minutes 15] [--yes] [--no-record] [--no-pull]
+                                                         while flying: light bag + ping + measure, bag to logs.dest
     uw hil local up|down|status                          SITL x86 4.7.2 + physics on linus, no Pi (development)
 
 Every call that changes the Pi is printed and asked (uw/blueos.py: board, frame, firmware, parameters, autopilot
@@ -71,6 +73,15 @@ class Physics:
         except (OSError, ValueError):
             return None
         return pid if b"vehicles.common.physics_proc" in cmd else None
+
+    def cpu_ticks(self) -> tuple[int, float] | None:
+        """(utime + stime in clock ticks, wall time) of the physics process, None if it is not running."""
+        pid = self.pid()
+        try:
+            f = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            return int(f[11]) + int(f[12]), time.monotonic()
+        except (OSError, IndexError, ValueError, TypeError):
+            return None
 
     def stats(self) -> dict | None:
         try:
@@ -310,6 +321,7 @@ class Pi:
         """One row of `measure`: the Pi's load, temperature, throttling, the SITL process and our container, the link."""
         r = self.r
         row: dict = {"wall": time.time()}
+        cpu0 = self.physics.cpu_ticks()
         out = r.sh("p=$(pgrep -f '[a]rdupilot_sitl' | head -1); "
                    "a=$(awk '{print $14+$15}' /proc/$p/stat 2>/dev/null); "
                    "s1=$(head -1 /proc/stat); sleep 1; "
@@ -341,39 +353,169 @@ class Pi:
         row.update(relay_rate_hz=rel.get("rate_hz"), relay_resends=rel.get("resends"), physics_rate_hz=phy.get("rate_hz"),
                    physics_rtf=phy.get("rtf"), physics_dup=phy.get("dup"), physics_missed=phy.get("missed"),
                    physics_resets=phy.get("resets"), physics_stalls=phy.get("stalls"),
-                   physics_step_p50_ms=(phy.get("step_ms") or {}).get("p50"))
+                   physics_step_p50_ms=(phy.get("step_ms") or {}).get("p50"),
+                   physics_step_p99_ms=(phy.get("step_ms") or {}).get("p99"),
+                   physics_step_max_ms=(phy.get("step_ms") or {}).get("max"))
+        cpu1 = self.physics.cpu_ticks()
+        if cpu0 and cpu1:   # linus: the physics process (% of one core) and the load it shares the CPUs with
+            row["linus_physics_cpu_pct"] = 100.0 * (cpu1[0] - cpu0[0]) / os.sysconf("SC_CLK_TCK") / max(
+                1e-3, cpu1[1] - cpu0[1])
+        row["linus_load1"] = os.getloadavg()[0]
         return row
 
-    def measure(self, minutes: float, every_s: float = 10.0) -> int:
+    def measure(self, minutes: float, every_s: float = 10.0, tag: str = "", ping_first: bool = True,
+                extra=None) -> Path:
+        """Sample every ``every_s`` for ``minutes`` (Ctrl-C ends it early and keeps what was sampled), then write
+        output/hil_pi/<stamp><tag>.csv and .json. ``extra()``, if given, is merged into the summary at the end."""
         out_dir = WS / "output" / "hil_pi"
         out_dir.mkdir(parents=True, exist_ok=True)
-        stamp = time.strftime("%Y-%m-%d_%H%M%S")
+        stamp = time.strftime("%Y-%m-%d_%H%M%S") + tag
         rows = []
-        ping = subprocess.run(["ping", "-c", "50", "-i", "0.2", "-q", self.t["host"]], capture_output=True, text=True)
-        ping_line = (ping.stdout.strip().splitlines() or [""])[-1]
-        print(f"uw hil pi measure: {minutes:g} min every {every_s:g} s; ping {self.t['host']}: {ping_line}")
+        ping_line = None
+        if ping_first:
+            ping = subprocess.run(["ping", "-c", "50", "-i", "0.2", "-q", self.t["host"]], capture_output=True,
+                                  text=True)
+            ping_line = (ping.stdout.strip().splitlines() or [""])[-1]
+        print(f"uw hil pi measure: {minutes:g} min every {every_s:g} s"
+              + (f"; ping {self.t['host']}: {ping_line}" if ping_line else "") + " (Ctrl-C ends it early)")
         t_end = time.time() + 60 * minutes
-        while time.time() < t_end:
-            t0 = time.time()
-            row = self.sample()
-            rows.append(row)
-            print("  " + ", ".join(f"{k} {_fmt(v, '.2f') if isinstance(v, float) else v}" for k, v in row.items()
-                                   if k != "wall"))
-            time.sleep(max(0.0, every_s - (time.time() - t0)))
+        try:
+            while time.time() < t_end:
+                t0 = time.time()
+                row = self.sample()
+                rows.append(row)
+                print("  " + ", ".join(f"{k} {_fmt(v, '.2f') if isinstance(v, float) else v}" for k, v in row.items()
+                                       if k != "wall"))
+                time.sleep(max(0.0, every_s - (time.time() - t0)))
+        except KeyboardInterrupt:
+            print(f"  stopped by hand after {len(rows)} samples")
         keys = sorted({k for r in rows for k in r})
         with open(out_dir / f"{stamp}.csv", "w", newline="") as f:
             w = csv.DictWriter(f, fieldnames=keys)
             w.writeheader()
             w.writerows(rows)
-        summary = {"target": self.t["name"], "minutes": minutes, "ping": ping_line, "samples": len(rows)}
+        summary = {"target": self.t["name"], "minutes": minutes, "every_s": every_s, "samples": len(rows)}
+        if ping_line:
+            summary["ping"] = ping_line
         for k in keys:
             vals = [r[k] for r in rows if isinstance(r.get(k), (int, float)) and k != "wall"]
             if vals:
                 summary[k] = {"mean": sum(vals) / len(vals), "max": max(vals), "min": min(vals)}
         summary["throttled"] = sorted({r.get("throttled") for r in rows if r.get("throttled")})
+        if extra:
+            summary.update(extra())
         (out_dir / f"{stamp}.json").write_text(json.dumps(summary, indent=1))
         print(f"uw hil pi measure: {out_dir / stamp}.csv and .json")
+        return out_dir / stamp
+
+    # ---- the benchmark: bag + continuous ping + measure, then the bag copied to linus
+    def _bag_pids(self) -> str:
+        return self.r.sh(f"{self.r.docker()} exec {shlex.quote(self.container)} pgrep -f 'ros2 bag record' || true",
+                         check=False).strip()
+
+    def record_start(self, profile: str = "light") -> bool:
+        """`ros2 run rov_bringup record` in our extension (it execs `ros2 bag record`), detached. Asked."""
+        if self._bag_pids():
+            print("  bag: a recording already runs in the extension: left alone, not stopped at the end")
+            return False
+        inner = (f"source {shlex.quote(self.t.get('ros_setup', '/root/uw_ws/install/setup.bash'))} && exec ros2 run "
+                 f"rov_bringup record --profile {shlex.quote(profile)} --vehicle {shlex.quote(self.t.get('vehicle', 'rov1'))}"
+                 " >> /root/persistent_ws/logs/record.log 2>&1")
+        cmd = f"{self.r.docker()} exec -d {shlex.quote(self.container)} bash -c {shlex.quote(inner)}"
+        print(f"  change: record a '{profile}' bag in {self.container}\n    {self.r.where()}$ {cmd}")
+        if self.args.dry_run or not confirm(f"Start the {profile} bag?", self.args.yes):
+            return False
+        self.r.sh(cmd)
+        for _ in range(30):
+            time.sleep(0.5)
+            if self._bag_pids():
+                return True
+        raise RemoteError("the bag did not start: /usr/blueos/extensions/ros2/logs/record.log on the Pi")
+
+    def record_stop(self) -> str | None:
+        """SIGINT to our `ros2 bag record` (rosbag2 then closes the MCAP); the newest bag folder's name."""
+        print(f"  bag: stop (SIGINT to ros2 bag record in {self.container})")
+        self.r.sh(f"{self.r.docker()} exec {shlex.quote(self.container)} pkill -INT -f 'ros2 bag record' || true",
+                  check=False)
+        for _ in range(60):
+            if not self._bag_pids():
+                break
+            time.sleep(0.5)
+        else:
+            print("  bag: still recording 30 s after SIGINT", file=sys.stderr)
+        newest = self.r.sh(f"{self.r.docker()} exec {shlex.quote(self.container)} sh -c "
+                           "'ls -1td /root/persistent_ws/bags/*/ 2>/dev/null | head -1'", check=False).strip()
+        return newest.rstrip("/").rsplit("/", 1)[-1] or None
+
+    def revision(self) -> str:
+        return self.r.sh(f"{self.r.docker()} inspect -f '{{{{index .Config.Labels \"org.opencontainers.image.revision\"}}}}' "
+                         f"{shlex.quote(self.container)} 2>/dev/null || true", check=False).strip()
+
+    def bench(self, minutes: float, every_s: float, record: bool = True, pull: bool = True) -> int:
+        """Everything at once while someone flies: a 'light' bag, a ping every 0.2 s for the whole run, `measure`
+        every ``every_s`` (5 s: the relay's and the physics' windows are ~5 s, so their max covers every frame), then
+        the bag stopped and copied to logs.dest. Needs `uw hil pi up` first; changes nothing but the bag."""
+        self.require_sitl()
+        f = self.facts()
+        missing = [k for k in ("heartbeat", "extension", "relay", "physics") if not f.get(k)]
+        if missing:
+            raise RemoteError(f"not running: {', '.join(missing)} (`uw hil pi up` first)")
+        head = {"firmware": f.get("firmware"), "board": f.get("board"), "image_revision": self.revision(),
+                "linus_revision": subprocess.run(["git", "-C", str(WS), "rev-parse", "--short", "HEAD"],
+                                                 capture_output=True, text=True).stdout.strip()}
+        print(f"uw hil pi bench: {self.t['name']}, {minutes:g} min; ArduSub {head['firmware']}, image "
+              f"{head['image_revision']}; fly now (Cockpit: MANUAL, then DEPTH_HOLD)")
+        ping = Ping(self.t["host"])
+        bag, recording = None, False
+        try:
+            recording = record and self.record_start()
+
+            def extra() -> dict:
+                nonlocal bag
+                if recording:
+                    bag = self.record_stop()
+                return {**head, "ping_ms": ping.stop(), "bag": bag}
+
+            stem = self.measure(minutes, every_s, tag="_bench", ping_first=False, extra=extra)
+        finally:
+            ping.stop()
+            if recording and bag is None and self._bag_pids():
+                self.record_stop()
+        summary = json.loads(stem.with_suffix(".json").read_text())
+        p = summary.get("ping_ms") or {}
+        print(f"  ping: {p.get('received')}/{p.get('sent')}, p50 {_fmt(p.get('p50'), '.3f')} / p99 "
+              f"{_fmt(p.get('p99'), '.3f')} / max {_fmt(p.get('max'), '.3f')} ms; bag {summary.get('bag')}")
+        if recording and pull and summary.get("bag"):
+            from . import logs
+            logs.pull(self.t, argparse.Namespace(dry_run=False, only="bags"))
         return 0
+
+
+class Ping:
+    """`ping -i 0.2` in the background for the whole run; ``stop()`` -> sent, received, loss and RTT percentiles."""
+
+    def __init__(self, host: str):
+        self.p = subprocess.Popen(["ping", "-n", "-i", "0.2", host], stdout=subprocess.PIPE,
+                                  stderr=subprocess.DEVNULL, text=True)
+        self.result: dict | None = None
+
+    def stop(self) -> dict:
+        if self.result is None:
+            self.p.send_signal(signal.SIGINT)
+            out = self.p.communicate(timeout=10)[0]
+            self.result = parse_ping(out)
+        return self.result
+
+
+def parse_ping(out: str) -> dict:
+    import re
+    times = sorted(float(m) for m in re.findall(r"time=([\d.]+) ms", out))
+    m = re.search(r"(\d+) packets transmitted, (\d+) received", out)
+    res: dict = {"sent": int(m.group(1)) if m else None, "received": int(m.group(2)) if m else len(times)}
+    if times:
+        pick = lambda q: times[min(len(times) - 1, int(q * len(times)))]  # noqa: E731
+        res.update(min=times[0], p50=pick(0.5), p99=pick(0.99), max=times[-1], n=len(times))
+    return res
 
 
 def _fmt(v, spec: str) -> str:
@@ -438,12 +580,15 @@ class Local:
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="uw hil", description=__doc__.split("\n\n")[0])
     ap.add_argument("where", choices=["pi", "local"])
-    ap.add_argument("action", choices=["status", "setup", "params", "up", "down", "fly", "measure"])
+    ap.add_argument("action", choices=["status", "setup", "params", "up", "down", "fly", "measure", "bench"])
     ap.add_argument("--target", default="hil-pi", help="pi: hil-pi (the bench Pi) or fakepi (its stand-in on linus)")
     ap.add_argument("--yes", action="store_true", help="do not ask before changing the Pi")
     ap.add_argument("--dry-run", action="store_true", help="print the changes, send nothing")
-    ap.add_argument("--minutes", type=float, default=15.0, help="measure: duration (default %(default)s)")
-    ap.add_argument("--every", type=float, default=10.0, help="measure: seconds between samples")
+    ap.add_argument("--minutes", type=float, default=15.0, help="measure, bench: duration (default %(default)s)")
+    ap.add_argument("--every", type=float, default=None,
+                    help="measure, bench: seconds between samples (default 10, bench 5)")
+    ap.add_argument("--no-record", action="store_true", help="bench: no bag")
+    ap.add_argument("--no-pull", action="store_true", help="bench: leave the bag on the Pi")
     args = ap.parse_args(argv)
     try:
         if args.where == "local":
@@ -455,7 +600,10 @@ def main(argv: list[str]) -> int:
             return act()
         pi = Pi(targets.load(args.target), args)
         if args.action == "measure":
-            return pi.measure(args.minutes, args.every)
+            pi.measure(args.minutes, args.every or 10.0)
+            return 0
+        if args.action == "bench":
+            return pi.bench(args.minutes, args.every or 5.0, record=not args.no_record, pull=not args.no_pull)
         return getattr(pi, args.action)()
     except (RemoteError, targets.TargetError, blueos.BlueOSError) as e:
         print(f"uw hil: {e}", file=sys.stderr)

@@ -109,6 +109,8 @@ python -m uw hil pi status    # scheda, frame, firmware, heartbeat, relay (giro 
 python -m uw smoke hil-pi     # heartbeat, disarmato, topic MAVROS, CPU, temperatura, get_throttled, foxglove, revisione
 python -m uw hil pi fly       # pool_smoke via BlueOS (udpin 14660): arma, MANUAL, ALT_HOLD, stick. Solo con scheda SITL
 python -m uw hil pi measure --minutes 15                   # output/hil_pi/<data>.csv e .json
+python -m uw hil pi bench --minutes 15 --yes            # mentre si vola: bag light + ping ogni 0,2 s + measure ogni
+                                                         # 5 s; poi la bag in /HDD2T/data/hil_pi/bags (<data>_bench.*)
 python -m uw deploy hil-pi --image                         # nuova immagine: docker load, retag uw-rov:pi, riavvio con kraken
 python -m uw hil pi down      # relay e fisica spenti. Il SITL resta fermo e stampa "resending servos" ogni secondo
 ```
@@ -116,6 +118,21 @@ python -m uw hil pi down      # relay e fisica spenti. Il SITL resta fermo e sta
 Cockpit (app desktop) si collega a `http://192.168.2.2`, Foxglove a `ws://192.168.2.2:8765`. La registrazione si
 attiva con `UW_RECORD=1` nei permessi dell'estensione, oppure a mano: `ros2 run rov_bringup record` dentro
 l'estensione. I file vanno in `/usr/blueos/extensions/ros2/bags/`.
+
+**Layout di Foxglove:** `ros/src/rov_bringup/foxglove/rov1_telemetry.json`. Si apre la connessione "Foxglove
+WebSocket" su `ws://192.168.2.2:8765`, poi dal menu dei layout si sceglie "Import from file…". Contiene:
+
+- **Assetto:** rollio, beccheggio, rotta e velocità angolari in gradi, nella convenzione di Cockpit (FRD/NED). Li
+  calcola uno script utente dal quaternione ENU di MAVROS.
+- **Profondità e pressione:** profondità positiva verso il basso, da `rel_alt`, e pressione statica.
+- **Motori:** PWM agli otto motori (`rc/out`).
+- **Pilota:** comandi del pilota (`rc/in`).
+- **Stato:** armato e modo, anche nel tempo.
+- **Messaggi:** i messaggi di ArduSub.
+- **Posa:** la posa dell'EKF in 3D.
+
+Gli stessi topic sono nel profilo `light`, quindi il layout apre anche le bag. Le frequenze sono quelle che ArduSub
+manda sul suo link verso il router (SR0_*): IMU 10 Hz, profondità 3 Hz, posa e `rc/out` 2 Hz.
 
 **Riavvii.** Fisica e SITL ripartono insieme: `up` riavvia l'autopilota quando avvia una fisica nuova. Riavviare uno
 solo dei due teletrasporta il veicolo sotto un EKF già avviato (`docs/pool.md`).
@@ -163,15 +180,27 @@ Senza la Pi, solo SITL e fisica su linus: `uw hil local up`, poi
 
 ## Misure
 
-| | linus, SITL locale | Pi finta (linus) | Pi 5 (cavo) |
+Pi 5: `uw hil pi bench` del 2026-12-01, 15 minuti, 180 campioni ogni 5 s. Il veicolo era **a riposo**: disarmato, in
+MANUAL, con i motori a 1500 µs per tutta la bag. Quindi è la misura di base, non quella in volo. I file sono:
+
+- `output/hil_pi/2026-12-01_164928_bench.*`;
+- la bag in `/HDD2T/data/hil_pi/bags/2026-12-01_15-49-28_light`.
+
+Dove ci sono intervalli, sono il minimo e il massimo tra i campioni.
+
+| | linus, SITL locale | Pi finta (linus) | Pi 5 (cavo), a riposo |
 |---|---|---|---|
-| frequenza / RTF | 400 Hz / 1,000 | 400 Hz / 1,00 | da misurare |
-| giro per frame p50 / p99 / max (relay) | 0,59 / 0,80 / 1,34 ms | 0,62 / 0,89 / 1,46 ms | da misurare |
-| step della fisica p50 | 0,46 ms | 0,49 ms | (linus) |
-| reinvii (pacchetti persi) | 0 | 0 | da misurare |
-| CPU di ArduPilot | 5 % di un core x86 | 4–5 % di un core x86 | da misurare (armhf su Cortex-A76) |
-| CPU / memoria dell'estensione | – | 5 % / 148 MiB | da misurare |
-| pool_smoke | 13/13 | 13/13 | da fare |
+| frequenza / RTF | 400 Hz / 1,000 | 400 Hz / 1,00 | 400 Hz / 1,000 (0,995–1,006) |
+| giro per frame p50 / p99 / max (relay) | 0,59 / 0,80 / 1,34 ms | 0,62 / 0,89 / 1,46 ms | 0,74 / 1,5 (0,98–5,9) / 94 ms (problema 11) |
+| ping sul cavo p50 / p99 / max | – | – | 0,117 / 0,182 / 0,296 ms (1072/1072) |
+| step della fisica p50 / p99 (linus) | 0,46 ms / – | 0,49 ms / – | 0,51 / 0,85 ms |
+| reinvii, frame persi, stall | 0 | 0 | 0 su circa 360 000 frame |
+| CPU di ArduPilot | 5 % di un core x86 | 4–5 % di un core x86 | 4,4 % di un Cortex-A76 (max 6,2) |
+| CPU della Pi (4 core) | – | – | 8,6 % (max 33) |
+| CPU / memoria dell'estensione | – | 5 % / 148 MiB | 8,9 % (max 17) / 332 MiB |
+| temperatura, throttling | – | – | 50–53 °C, mai |
+| load di linus / CPU della fisica | – | – | 4,6 (2–19,6) / 24 % di un core |
+| pool_smoke (`uw hil pi fly`) | 13/13 | 13/13 | 13/13 (2026-12-01; ALT_HOLD 2,0 cm picco-picco in 8 s) |
 
 ## Problemi noti
 
@@ -205,3 +234,25 @@ Senza la Pi, solo SITL e fisica su linus: `uw hil local up`, poi
 8. **Endpoint per i test.** `uw hil pi fly` usa l'endpoint udpin 0.0.0.0:14660 di BlueOS ("Ping360 Heading", sempre
    presente). Il "GCS Client Link" manda a `192.168.2.1:14550`, che su linus ufw blocca: Cockpit non ne ha bisogno,
    perché passa da BlueOS via websocket.
+9. **MAVROS dopo un riavvio dell'autopilota.** `/restart` di BlueOS riavvia anche il router, e MAVROS perde la
+   connessione TCP sulla 5777. Si ricollega da solo ogni 30 s, e intanto scrive "channel closed" nel log. Quindi
+   `uw smoke` lanciato subito dopo `up` o `params` può trovare i topic fermi: basta aspettare 30 s.
+10. **Il carico di linus si vede nel giro per frame.** La fisica è un processo normale di linus (nice 0). Il
+    2026-12-01 c'erano Foxglove (circa 2,8 core, quasi tutti nel processo renderer) e la piscina Isaac dell'altra
+    sessione, con load 17 su 8 core. Il ping sul cavo restava 0,12 ms, ma:
+    - lo step della fisica era p99 4 ms (max 10), contro 0,77 ms a linus scarico;
+    - il giro del relay era p99 7 ms (max 17), contro 1,2 ms.
+
+    RTF e reinvii restavano 1,00 e 0: il SITL recupera da solo i frame lenti. `bench` registra `linus_load1` e la
+    CPU della fisica, così si sa in che condizioni è stata fatta la misura. Per dare la precedenza alla fisica:
+    `sudo renice -n -10 -p $(cat ~/.cache/uw/hil/hil-pi/physics.pid)`.
+11. **Picchi di giro sulla Pi: probabilmente la quota di CPU dell'estensione.** Nel bench i due giri peggiori, 94 e
+    51 ms, sono capitati con linus scarico (load 2–6) e con uno step della fisica breve (2,4 e 1,3 ms). Quindi il
+    ritardo non era né sul cavo né nella fisica. Il cgroup dell'estensione (`CpuQuota` 200000, cioè 2 core su
+    periodi da 100 ms) riporta `nr_throttled 4, throttled_usec 105039` dall'avvio del container: un throttling da
+    circa 94 ms tiene fermo il relay per un periodo intero, e con il lockstep ferma ArduSub.
+
+    Va tenuto presente che anche i `docker exec` entrano in quel cgroup: quelli di `measure` e `smoke`, e i comandi
+    `ros2` lanciati a mano. Ripieghi possibili, da decidere:
+    - una quota più alta per la Pi da banco;
+    - il relay in un container suo, senza quota.

@@ -332,10 +332,10 @@ class PhysicsServer:
                     self.step_ms.append(1e3 * (busy + time.perf_counter() - t_on))
                     self._win_wall.append(time.monotonic())
                     self._win_t.append(state.t)
+                    self.packets += 1               # counted before the reply leaves: whoever holds the reply
+                    self.steps += n                 # also sees it counted (a loaded host showed 399 of 400)
                 self.last_reply = out
                 self.sock.sendto(out, addr)
-                self.packets += 1
-                self.steps += n
         except Exception as exc:  # noqa: BLE001 - reported in the log and by ArduSubPose, never swallowed
             self.error = exc
             log.exception("physics: thread died")

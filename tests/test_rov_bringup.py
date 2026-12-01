@@ -53,6 +53,38 @@ def test_the_record_command():
     assert "/rov2/mavros/rc/out" in topics and len(topics) == len(record.load_profile("light", PKG)["topics"])
 
 
+def _leaves(node):
+    return [node] if isinstance(node, str) else _leaves(node["first"]) + _leaves(node["second"])
+
+
+def test_the_foxglove_layout_shows_what_the_bringup_publishes():
+    """foxglove/rov1_telemetry.json: every panel is placed, and every topic it reads is recorded by the light
+    profile (so the layout also opens the bags), is ArduSub's status text, or comes from one of its user scripts."""
+    import json
+    import re
+    lay = json.loads((PKG / "foxglove" / "rov1_telemetry.json").read_text())
+    assert sorted(_leaves(lay["layout"])) == sorted(lay["configById"])
+    known = set(record.topics(record.load_profile("light", PKG), "rov1")) | {"/rov1/mavros/statustext/recv"}
+    scripts = {}
+    for node in lay["userNodes"].values():
+        src = node["sourceCode"]
+        out = re.search(r'export const output = "([^"]+)"', src).group(1)
+        ins = json.loads(re.search(r"export const inputs = (\[[^\]]*\])", src).group(1))
+        assert out.startswith("/studio_script/") and set(ins) <= known, node["name"]
+        scripts[out] = src
+    read = []
+    for cfg in lay["configById"].values():
+        read += [p["value"] for p in cfg.get("paths", [])]
+        read += [cfg[k] for k in ("path", "topicPath") if k in cfg]
+        read += list(cfg.get("topics", {}))
+    for p in read:
+        topic = re.match(r"(/[^.\[]+)", p).group(1)
+        assert topic in known or topic in scripts, f"{p}: nobody publishes {topic}"
+        if topic in scripts:
+            field = p[len(topic) + 1:]
+            assert re.search(rf"\b{field}: number", scripts[topic]), f"{p}: not an output field of its script"
+
+
 @pytest.mark.parametrize("name", ["mavros", "record", "bringup"])
 def test_launch_files_describe(name):
     pytest.importorskip("launch_ros", reason="host ROS 2 Jazzy")

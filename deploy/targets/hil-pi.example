@@ -41,8 +41,8 @@ smoke:
   topics:
     /{vehicle}/mavros/state: 0.5
     /{vehicle}/mavros/imu/data: 8                  # streamed at 10 Hz: a floor at exactly 10 fails at 9.98
-    /{vehicle}/mavros/imu/static_pressure: 2
-    /{vehicle}/mavros/rc/out: 2
+    /{vehicle}/mavros/imu/static_pressure: 1.5     # streamed at 2 Hz: the bench Pi measured 1.99 (2026-12-01)
+    /{vehicle}/mavros/rc/out: 1.5                  # streamed at 2 Hz
 
 logs:
   bin_dir: /root/.config/blueos/ardupilot-manager/firmware/logs   # SITL's .BIN land here too (docs/HIL_PI.md)
@@ -50,3 +50,4 @@ logs:
   bag_dir: /usr/blueos/extensions/ros2/bags
   bag_sudo: true
   dest: /HDD2T/data/hil_pi
+  index: /HDD2T/data/hil_pi/INDEX.md      # not the real vehicle's index in robot/bluerov2/logs/

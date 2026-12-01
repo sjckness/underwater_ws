@@ -1,0 +1,474 @@
+{
+  "configById": {
+    "Indicator!armed": {
+      "foxglovePanelTitle": "Armato",
+      "path": "/rov1/mavros/state.armed",
+      "style": "background",
+      "fallbackColor": "#555555",
+      "fallbackLabel": "nessun dato",
+      "rules": [
+        {
+          "operator": "=",
+          "rawValue": "true",
+          "color": "#c62828",
+          "label": "ARMATO"
+        },
+        {
+          "operator": "=",
+          "rawValue": "false",
+          "color": "#2e7d32",
+          "label": "disarmato"
+        }
+      ]
+    },
+    "Indicator!mode": {
+      "foxglovePanelTitle": "Modo",
+      "path": "/rov1/mavros/state.mode",
+      "style": "background",
+      "fallbackColor": "#555555",
+      "fallbackLabel": "altro modo (vedi Stato nel tempo)",
+      "rules": [
+        {
+          "operator": "=",
+          "rawValue": "MANUAL",
+          "color": "#1565c0",
+          "label": "MANUAL"
+        },
+        {
+          "operator": "=",
+          "rawValue": "ALT_HOLD",
+          "color": "#6a1b9a",
+          "label": "DEPTH HOLD (ALT_HOLD)"
+        },
+        {
+          "operator": "=",
+          "rawValue": "STABILIZE",
+          "color": "#00695c",
+          "label": "STABILIZE"
+        },
+        {
+          "operator": "=",
+          "rawValue": "POSHOLD",
+          "color": "#ef6c00",
+          "label": "POSHOLD"
+        }
+      ]
+    },
+    "StateTransitions!state": {
+      "foxglovePanelTitle": "Stato nel tempo",
+      "isSynced": true,
+      "paths": [
+        {
+          "value": "/rov1/mavros/state.mode",
+          "timestampMethod": "receiveTime",
+          "label": "modo"
+        },
+        {
+          "value": "/rov1/mavros/state.armed",
+          "timestampMethod": "receiveTime",
+          "label": "armato"
+        },
+        {
+          "value": "/rov1/mavros/state.connected",
+          "timestampMethod": "receiveTime",
+          "label": "MAVROS collegato"
+        }
+      ]
+    },
+    "Plot!attitude": {
+      "foxglovePanelTitle": "Assetto (gradi, come Cockpit)",
+      "paths": [
+        {
+          "value": "/studio_script/rov1/attitude.roll_deg",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "rollio",
+          "color": "#d62728"
+        },
+        {
+          "value": "/studio_script/rov1/attitude.pitch_deg",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "beccheggio",
+          "color": "#1f77b4"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 60
+    },
+    "Plot!heading": {
+      "foxglovePanelTitle": "Rotta (gradi, 0 = nord)",
+      "paths": [
+        {
+          "value": "/studio_script/rov1/attitude.heading_deg",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "rotta",
+          "color": "#2ca02c"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 60,
+      "minYValue": 0,
+      "maxYValue": 360
+    },
+    "Plot!rates": {
+      "foxglovePanelTitle": "Velocità angolari (gradi/s, FRD)",
+      "paths": [
+        {
+          "value": "/studio_script/rov1/attitude.p_dps",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "p (rollio)",
+          "color": "#d62728"
+        },
+        {
+          "value": "/studio_script/rov1/attitude.q_dps",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "q (beccheggio)",
+          "color": "#1f77b4"
+        },
+        {
+          "value": "/studio_script/rov1/attitude.r_dps",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "r (imbardata)",
+          "color": "#2ca02c"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 60
+    },
+    "Plot!depth": {
+      "foxglovePanelTitle": "Profondità (m, positiva verso il basso)",
+      "paths": [
+        {
+          "value": "/studio_script/rov1/depth.depth_m",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "profondità ArduSub",
+          "color": "#0d47a1"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 60
+    },
+    "Plot!pressure": {
+      "foxglovePanelTitle": "Pressione statica (Pa)",
+      "paths": [
+        {
+          "value": "/rov1/mavros/imu/static_pressure.fluid_pressure",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "pressione",
+          "color": "#6d4c41"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 60
+    },
+    "Plot!motors": {
+      "foxglovePanelTitle": "PWM ai motori (µs), rc/out",
+      "paths": [
+        {
+          "value": "/rov1/mavros/rc/out.channels[0]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "M1",
+          "color": "#1f77b4"
+        },
+        {
+          "value": "/rov1/mavros/rc/out.channels[1]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "M2",
+          "color": "#ff7f0e"
+        },
+        {
+          "value": "/rov1/mavros/rc/out.channels[2]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "M3",
+          "color": "#2ca02c"
+        },
+        {
+          "value": "/rov1/mavros/rc/out.channels[3]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "M4",
+          "color": "#d62728"
+        },
+        {
+          "value": "/rov1/mavros/rc/out.channels[4]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "M5",
+          "color": "#9467bd"
+        },
+        {
+          "value": "/rov1/mavros/rc/out.channels[5]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "M6",
+          "color": "#8c564b"
+        },
+        {
+          "value": "/rov1/mavros/rc/out.channels[6]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "M7",
+          "color": "#e377c2"
+        },
+        {
+          "value": "/rov1/mavros/rc/out.channels[7]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "M8",
+          "color": "#17becf"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 60,
+      "minYValue": 1100,
+      "maxYValue": 1900
+    },
+    "Plot!pilot": {
+      "foxglovePanelTitle": "Comandi del pilota (µs), rc/in",
+      "paths": [
+        {
+          "value": "/rov1/mavros/rc/in.channels[2]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "salita/discesa (CH3)",
+          "color": "#2ca02c"
+        },
+        {
+          "value": "/rov1/mavros/rc/in.channels[3]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "imbardata (CH4)",
+          "color": "#9467bd"
+        },
+        {
+          "value": "/rov1/mavros/rc/in.channels[4]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "avanti (CH5)",
+          "color": "#1f77b4"
+        },
+        {
+          "value": "/rov1/mavros/rc/in.channels[5]",
+          "enabled": true,
+          "timestampMethod": "receiveTime",
+          "label": "laterale (CH6)",
+          "color": "#ff7f0e"
+        }
+      ],
+      "showXAxisLabels": true,
+      "showYAxisLabels": true,
+      "showLegend": true,
+      "legendDisplay": "floating",
+      "showPlotValuesInLegend": true,
+      "isSynced": true,
+      "xAxisVal": "timestamp",
+      "sidebarDimension": 240,
+      "followingViewWidth": 60,
+      "minYValue": 1100,
+      "maxYValue": 1900
+    },
+    "RawMessages!statustext": {
+      "foxglovePanelTitle": "Messaggi di ArduSub",
+      "topicPath": "/rov1/mavros/statustext/recv",
+      "diffEnabled": false,
+      "diffMethod": "custom",
+      "diffTopicPath": "",
+      "showFullMessageForDiff": false
+    },
+    "3D!pose": {
+      "foxglovePanelTitle": "Posa (EKF, frame map ENU)",
+      "cameraState": {
+        "distance": 25,
+        "perspective": true,
+        "phi": 55,
+        "thetaOffset": 45,
+        "target": [
+          0,
+          0,
+          0
+        ],
+        "targetOffset": [
+          0,
+          0,
+          0
+        ],
+        "targetOrientation": [
+          0,
+          0,
+          0,
+          1
+        ],
+        "fovy": 45,
+        "near": 0.1,
+        "far": 5000
+      },
+      "followMode": "follow-none",
+      "followTf": "map",
+      "scene": {},
+      "transforms": {},
+      "topics": {
+        "/rov1/mavros/local_position/pose": {
+          "visible": true,
+          "type": "axis",
+          "axisScale": 2
+        }
+      },
+      "layers": {
+        "grid": {
+          "visible": true,
+          "frameLocked": true,
+          "label": "Griglia 1 m",
+          "instanceId": "grid",
+          "layerId": "foxglove.Grid",
+          "size": 50,
+          "divisions": 50,
+          "lineWidth": 1,
+          "color": "#248eff80",
+          "position": [
+            0,
+            0,
+            0
+          ],
+          "rotation": [
+            0,
+            0,
+            0
+          ],
+          "order": 1
+        }
+      },
+      "publish": {
+        "type": "point",
+        "poseTopic": "/move_base_simple/goal",
+        "pointTopic": "/clicked_point",
+        "poseEstimateTopic": "/initialpose",
+        "poseEstimateXDeviation": 0.5,
+        "poseEstimateYDeviation": 0.5,
+        "poseEstimateThetaDeviation": 0.26179939
+      },
+      "imageMode": {}
+    }
+  },
+  "globalVariables": {},
+  "userNodes": {
+    "rov1-attitude": {
+      "name": "rov1 assetto (gradi)",
+      "sourceCode": "// Assetto del ROV come lo mostra Cockpit, da /rov1/mavros/imu/data.\n// MAVROS pubblica l'orientamento di base_link (FLU) nel frame map (ENU). ArduSub ragiona in FRD/NED:\n// rollio uguale, beccheggio col segno opposto, rotta = 90 - imbardata ENU. Velocità angolari in FRD.\nimport { Input } from \"./types\";\n\ntype Output = {\n  roll_deg: number;\n  pitch_deg: number;\n  heading_deg: number;\n  p_dps: number;\n  q_dps: number;\n  r_dps: number;\n};\n\nexport const inputs = [\"/rov1/mavros/imu/data\"];\nexport const output = \"/studio_script/rov1/attitude\";\n\nconst DEG = 180 / Math.PI;\n\nexport default function script(event: Input<\"/rov1/mavros/imu/data\">): Output {\n  const { x, y, z, w } = event.message.orientation;\n  const roll = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));\n  const s = Math.max(-1, Math.min(1, 2 * (w * y - z * x)));\n  const pitch = Math.asin(s);\n  const yaw = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));\n  const heading = (((90 - yaw * DEG) % 360) + 360) % 360;\n  const av = event.message.angular_velocity;\n  return {\n    roll_deg: roll * DEG,\n    pitch_deg: -pitch * DEG,\n    heading_deg: heading,\n    p_dps: av.x * DEG,\n    q_dps: -av.y * DEG,\n    r_dps: -av.z * DEG,\n  };\n}\n"
+    },
+    "rov1-depth": {
+      "name": "rov1 profondità",
+      "sourceCode": "// Profondità positiva verso il basso, da /rov1/mavros/global_position/rel_alt (quota sopra la home di ArduSub,\n// negativa sott'acqua: la home è dove il SITL si è acceso, in superficie).\nimport { Input } from \"./types\";\n\ntype Output = { depth_m: number };\n\nexport const inputs = [\"/rov1/mavros/global_position/rel_alt\"];\nexport const output = \"/studio_script/rov1/depth\";\n\nexport default function script(event: Input<\"/rov1/mavros/global_position/rel_alt\">): Output {\n  return { depth_m: -event.message.data };\n}\n"
+    }
+  },
+  "playbackConfig": {
+    "speed": 1
+  },
+  "layout": {
+    "direction": "row",
+    "first": {
+      "direction": "column",
+      "first": "Plot!attitude",
+      "second": {
+        "direction": "column",
+        "first": "Plot!heading",
+        "second": {
+          "direction": "column",
+          "first": "Plot!depth",
+          "second": {
+            "direction": "row",
+            "first": "Plot!rates",
+            "second": "Plot!pressure",
+            "splitPercentage": 50
+          },
+          "splitPercentage": 50
+        },
+        "splitPercentage": 33
+      },
+      "splitPercentage": 30
+    },
+    "second": {
+      "direction": "column",
+      "first": {
+        "direction": "row",
+        "first": "Indicator!armed",
+        "second": "Indicator!mode",
+        "splitPercentage": 40
+      },
+      "second": {
+        "direction": "column",
+        "first": "StateTransitions!state",
+        "second": {
+          "direction": "column",
+          "first": "Plot!motors",
+          "second": {
+            "direction": "column",
+            "first": "Plot!pilot",
+            "second": {
+              "direction": "row",
+              "first": "3D!pose",
+              "second": "RawMessages!statustext",
+              "splitPercentage": 60
+            },
+            "splitPercentage": 45
+          },
+          "splitPercentage": 40
+        },
+        "splitPercentage": 15
+      },
+      "splitPercentage": 10
+    },
+    "splitPercentage": 50
+  }
+}

@@ -123,3 +123,33 @@ def test_the_rov_image_carries_the_relay_and_the_start_script():
     code = [ln for ln in start.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
     assert code[-1].strip() == 'exec /start.sh "$@"'
     assert not any("uw_json_relay" in ln for ln in code), "the relay must not start with the extension (a vehicle)"
+
+
+def test_ping_output_is_summarised():
+    from uw import hil
+    out = ("PING 192.168.2.2 (192.168.2.2) 56(84) bytes of data.\n"
+           + "".join(f"64 bytes from 192.168.2.2: icmp_seq={i} ttl=64 time={t} ms\n"
+                     for i, t in enumerate([0.2, 0.15, 0.3, 1.9, 0.18], 1))
+           + "\n--- 192.168.2.2 ping statistics ---\n6 packets transmitted, 5 received, 16.6667% packet loss, time 1000ms\n")
+    p = hil.parse_ping(out)
+    assert (p["sent"], p["received"], p["n"]) == (6, 5, 5)
+    assert p["min"] == 0.15 and p["p50"] == 0.2 and p["max"] == 1.9 and p["p99"] == 1.9
+    assert hil.parse_ping("") == {"sent": None, "received": 0}
+
+
+def test_the_bench_bag_is_only_printed_in_a_dry_run(capsys, monkeypatch):
+    from uw import hil
+    args = SimpleNamespace(dry_run=True, yes=False)
+    pi = hil.Pi(targets.load("hil-pi", quiet=True), args)
+    monkeypatch.setattr(pi, "_bag_pids", lambda: "")
+    monkeypatch.setattr(hil, "confirm", lambda *a: pytest.fail("a dry run must not ask"))
+    assert pi.record_start() is False
+    out = capsys.readouterr().out
+    assert "docker exec -d extension-uwrovpi bash -c" in out and "ros2 run rov_bringup record --profile light" in out
+
+
+def test_hil_logs_never_reach_the_real_vehicles_index():
+    from uw import logs
+    for name in ("hil-pi", "fakepi"):
+        idx = logs.index_path(targets.load(name, quiet=True))
+        assert "robot" not in idx.parts, f"{name}: {idx}"
