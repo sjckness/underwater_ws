@@ -1,0 +1,141 @@
+{
+ "configById": {
+  "Plot!err": {
+   "title": "keeper error on the estimate [m]",
+   "paths": [
+    {
+     "value": "/rov1/keeper/error.vector.x",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "err x"
+    },
+    {
+     "value": "/rov1/keeper/error.vector.y",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "err y"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240
+  },
+  "Plot!stick": {
+   "title": "sticks",
+   "paths": [
+    {
+     "value": "/rov1/keeper/debug.data[9]",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "stick x (fwd)"
+    },
+    {
+     "value": "/rov1/keeper/debug.data[10]",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "stick y (stbd)"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240
+  },
+  "Plot!force": {
+   "title": "force asked, integrator",
+   "paths": [
+    {
+     "value": "/rov1/keeper/debug.data[7]",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "force fwd [N]"
+    },
+    {
+     "value": "/rov1/keeper/debug.data[8]",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "force left [N]"
+    },
+    {
+     "value": "/rov1/keeper/debug.data[11]",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "integral x [N]"
+    },
+    {
+     "value": "/rov1/keeper/debug.data[12]",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "integral y [N]"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240
+  },
+  "Plot!vel": {
+   "title": "estimated velocity (world)",
+   "paths": [
+    {
+     "value": "/rov1/keeper/debug.data[3]",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "vx [m/s]"
+    },
+    {
+     "value": "/rov1/keeper/debug.data[4]",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "vy [m/s]"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240
+  }
+ },
+ "globalVariables": {},
+ "userNodes": {},
+ "playbackConfig": {
+  "speed": 1
+ },
+ "layout": {
+  "first": {
+   "first": "Plot!err",
+   "second": "Plot!stick",
+   "direction": "column",
+   "splitPercentage": 50
+  },
+  "second": {
+   "first": "Plot!force",
+   "second": "Plot!vel",
+   "direction": "column",
+   "splitPercentage": 50
+  },
+  "direction": "row",
+  "splitPercentage": 50
+ }
+}

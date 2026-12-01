@@ -275,7 +275,10 @@ class A50:
                 buf = b""
                 try:
                     while not dev._stop.is_set():
-                        data = sock.recv(4096)
+                        try:
+                            data = sock.recv(4096)
+                        except socket.timeout:          # the sender's send timeout is the socket's: not an EOF
+                            continue
                         if not data:
                             break
                         buf += data

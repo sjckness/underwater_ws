@@ -246,3 +246,13 @@ def test_no_lock_is_still_strict_json():
     line = json.dumps(msg)
     assert not msg["velocity_valid"] and msg["fom"] == -1.0 and msg["altitude"] == -1.0
     assert all(t["distance"] == -1.0 for t in strict(line)["transducers"])
+
+
+def test_a_client_silent_after_a_command_stays_connected(rig):
+    """The sender's send timeout is also the client socket's recv timeout: silence after a command is not an EOF."""
+    rig.fly(1.0)
+    rig.read()
+    assert rig.command({"command": "get_config"})["success"]
+    time.sleep(2.5)
+    assert rig.dev.clients == 1, "the client was dropped"
+    assert rig.command({"command": "get_config"})["success"]

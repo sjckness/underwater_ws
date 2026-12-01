@@ -12,7 +12,8 @@ rov (and rov-sim, its test double on linus): the vehicle runs our ROS code only 
 4. rsync the target's `packages` from ros/src to <persistent>/<workspace>/src (only those folders, --delete inside
    them), `colcon build` them inside the extension container;
 5. check DISARMED again and restart the extension container (unless --no-restart), so no node of the old build
-   keeps running; with --start, launch `rov_bringup bringup.launch.py` detached in it.
+   keeps running; with --start, launch `rov_bringup bringup.launch.py` detached in it, and the target's `launch:`
+   list next to it (rov-sim: the station keeper).
 Only the extension container and its persistent folder are touched: never blueos-core, never ArduSub's parameters.
 
 --image (targets with `deploy: image`, the bench Pi of the HIL and its fake on linus, docs/HIL_PI.md): our own
@@ -76,6 +77,29 @@ def discover(r: Remote, t: dict) -> dict:
     return {"container": name, "extension_image_found": image, "persistent_host": src[0].rstrip("/")}
 
 
+def mavros_args(t: dict) -> str:
+    """The launch arguments a target adds to rov_bringup: `mavros_control: true` loads the control plugins (M12, the
+    station keeper; a vehicle target leaves it out: telemetry only), `mavros_system_id` MAVROS's own sysid."""
+    out = ""
+    if t.get("mavros_control"):
+        out += "control:=true "
+    if t.get("mavros_system_id") not in (None, ""):
+        out += f"system_id:={int(t['mavros_system_id'])} "
+    return out
+
+
+def extra_launches(t: dict) -> list[tuple[str, str, str]]:
+    """`launch: ["<package> <file>", ...]` of a target: what --start runs next to rov_bringup, each detached with its
+    own log (<package>.log in the persistent folder). Every package must be one the target deploys."""
+    out = []
+    for spec in t.get("launch") or []:
+        pkg, _, file = str(spec).partition(" ")
+        if not file or pkg not in (t.get("packages") or []):
+            raise RemoteError(f"target launch {spec!r}: '<package> <file.launch.py>' of a deployed package")
+        out.append((pkg, file.strip(), f"{pkg}.log"))
+    return out
+
+
 def deploy_rov(t: dict, args) -> int:
     r = Remote(t, dry_run=args.dry_run)
     print(f"uw deploy {t['name']}: {r.where()}{' (dry run)' if args.dry_run else ''}")
@@ -121,10 +145,19 @@ def deploy_rov(t: dict, args) -> int:
                   f"export ROS_DOMAIN_ID={int(t.get('ros_domain_id', 73))} && "
                   f"exec ros2 launch rov_bringup bringup.launch.py vehicle:={t.get('vehicle', 'rov1')} "
                   f"fcu_url:={shlex.quote(str(t.get('fcu_url', 'tcp://127.0.0.1:5777')))} "
+                  + mavros_args(t) +
                   f"> {shlex.quote(pc)}/bringup.log 2>&1")
         r.sh(f"{r.docker()} exec -d {shlex.quote(c)} bash -lc {shlex.quote(launch)}", mutating=True)
         if not args.dry_run:
             print(f"  started rov_bringup in {c} (log: {pc}/bringup.log)")
+        for pkg, file, log in extra_launches(t):
+            cmd = (f"source /opt/ros/jazzy/setup.bash && source {shlex.quote(ws_cont)}/install/setup.bash && "
+                   f"export ROS_DOMAIN_ID={int(t.get('ros_domain_id', 73))} && "
+                   f"exec ros2 launch {shlex.quote(pkg)} {shlex.quote(file)} vehicle:={t.get('vehicle', 'rov1')} "
+                   f"> {shlex.quote(pc)}/{log} 2>&1")
+            r.sh(f"{r.docker()} exec -d {shlex.quote(c)} bash -lc {shlex.quote(cmd)}", mutating=True)
+            if not args.dry_run:
+                print(f"  started {pkg} {file} in {c} (log: {pc}/{log})")
     print("uw deploy: done" + (" (dry run: nothing changed)" if args.dry_run else ""))
     return 0
 

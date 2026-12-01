@@ -10,6 +10,10 @@ FRAME_CONFIG 2
 # against.
 SYSID_THISMAV 1
 
+# LOCAL_POSITION_NED (and GLOBAL_POSITION_INT) to BlueOS at 10 Hz instead of 3 (M12): MAVROS's local_position/odom
+# is the estimate ros/src/station_keeper holds the point with. Serial 0 is the link to BlueOS (MAVLINK_OUT).
+SR0_POSITION 10
+
 # Floating-point errors as on the flight controller, which does not trap them: SITL's default (1) kills ArduSub at
 # the first one. The DVL extension's "set current position" sends MAV_CMD_EXTERNAL_POSITION_ESTIMATE with a NaN
 # accuracy and altitude, by design (ArduPilot takes NaN as "unknown"), and that alone aborted ArduSub-4.5.7 SITL

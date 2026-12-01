@@ -1,0 +1,10 @@
+# M12 P9: the station-keeping bench (sim/tools/bench.py), loaded last, after pool.parm (and nucleus.parm), with
+# SITL_WIPE=1 so that nothing an earlier session or an operator changed survives in the eeprom.
+#
+# The joystick gain at boot: 1.0, so that a full stick is the full force of the four horizontals (130 N per axis) and the
+# keeper's js_gain (set to 1.0 by the bench) matches ArduSub's. ArduSub's default 0.5 would cap the keeper at 49 N,
+# less than the sway drag at 0.5 m/s, while POSHOLD is not capped by it: the comparison would not be fair.
+JS_GAIN_DEFAULT 1.0
+#
+# Not here, on purpose: SYSID_MYGCS. The keeper takes the pilot seat itself (254) and gives it back; a seat already
+# set to its id at boot would look to it like a leftover of a crash, and it would give it away.

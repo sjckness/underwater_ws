@@ -1,0 +1,184 @@
+{
+ "configById": {
+  "Plot!cpu": {
+   "title": "CPU [% of one core]",
+   "paths": [
+    {
+     "value": "/sim/cost/host/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "host (all)"
+    },
+    {
+     "value": "/sim/cost/pool/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "uw pool"
+    },
+    {
+     "value": "/sim/cost/physics/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "physics"
+    },
+    {
+     "value": "/sim/cost/uw_pool_sitl/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "SITL"
+    },
+    {
+     "value": "/sim/cost/uw_pool_blueos_local/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "BlueOS"
+    },
+    {
+     "value": "/sim/cost/uw_pool_dvl/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "DVL ext."
+    },
+    {
+     "value": "/sim/cost/uw_pool_nucleus/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "Nortek ext."
+    },
+    {
+     "value": "/sim/cost/extension_itskalvikblueosros2010/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "ROS ext."
+    },
+    {
+     "value": "/sim/cost/ros_host/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "ROS machine"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240,
+   "minYValue": 0
+  },
+  "Plot!mem": {
+   "title": "memory [MB], GPU",
+   "paths": [
+    {
+     "value": "/sim/cost/gpu/mem_mb.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "VRAM used"
+    },
+    {
+     "value": "/sim/cost/gpu/util_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "GPU util %"
+    },
+    {
+     "value": "/sim/cost/host/mem_mb.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "host RAM"
+    },
+    {
+     "value": "/sim/cost/pool/mem_mb.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "uw pool RSS"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240,
+   "minYValue": 0
+  },
+  "Plot!sim": {
+   "title": "the simulator",
+   "paths": [
+    {
+     "value": "/sim/cost/pool/fps.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "fps"
+    },
+    {
+     "value": "/sim/cost/pool/render_ms.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "render ms"
+    },
+    {
+     "value": "/sim/cost/pool/post_ms.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "water ms"
+    },
+    {
+     "value": "/sim/cost/physics/step_p95_ms.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "physics step p95 ms"
+    },
+    {
+     "value": "/sim/cost/physics/stalls.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "physics stalls"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240,
+   "minYValue": 0
+  },
+  "DiagnosticSummary!cost": {
+   "topicToRender": "/sim/cost/diagnostics",
+   "pinnedIds": [],
+   "hardwareIdFilter": "",
+   "sortByLevel": true
+  }
+ },
+ "globalVariables": {},
+ "userNodes": {},
+ "playbackConfig": {
+  "speed": 1
+ },
+ "layout": {
+  "first": {
+   "first": "Plot!cpu",
+   "second": "Plot!mem",
+   "direction": "column",
+   "splitPercentage": 55
+  },
+  "second": {
+   "first": "Plot!sim",
+   "second": "DiagnosticSummary!cost",
+   "direction": "column",
+   "splitPercentage": 50
+  },
+  "direction": "row",
+  "splitPercentage": 60
+ }
+}

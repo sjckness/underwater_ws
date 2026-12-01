@@ -134,3 +134,74 @@ def test_the_nucleus_parameters_take_position_velocity_and_yaw_from_external_nav
     assert parm["EK3_SRC1_POSXY"] == parm["EK3_SRC1_VELXY"] == parm["EK3_SRC1_YAW"] == "6"
     assert parm["VISO_TYPE"] == "1"
     assert "SITL_PARAM_FILES" in SERVICES["sitl"]["environment"]["PARAM_FILES"]
+
+
+# ------------------------------------------------------------------------------- the MAVROS endpoint (M12)
+class _Endpoints(BaseHTTPRequestHandler):
+    """BlueOS 1.5's ardupilot-manager: GET /endpoints/ lists, POST adds a list, DELETE removes a list."""
+
+    def _body(self):
+        n = int(self.headers.get("Content-Length") or 0)
+        return json.loads(self.rfile.read(n)) if n else None
+
+    def _reply(self, obj=None):
+        body = json.dumps(obj).encode() if obj is not None else b""
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):  # noqa: N802
+        self._reply(self.server.endpoints)
+
+    def do_POST(self):  # noqa: N802
+        new = self._body()
+        self.server.log.append(("POST", [e["name"] for e in new]))
+        self.server.endpoints += new
+        self._reply()
+
+    def do_DELETE(self):  # noqa: N802
+        gone = {e["name"] for e in self._body()}
+        self.server.log.append(("DELETE", sorted(gone)))
+        self.server.endpoints = [e for e in self.server.endpoints if e["name"] not in gone]
+        self._reply()
+
+    def log_message(self, *_):
+        pass
+
+
+@pytest.fixture
+def ardupilot_manager():
+    srv = HTTPServer(("127.0.0.1", 0), _Endpoints)
+    srv.endpoints = [{"name": "Internal Link", "connection_type": "tcpin", "place": "127.0.0.1", "argument": 5777}]
+    srv.log = []
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield srv
+    srv.shutdown()
+    srv.server_close()
+
+
+def test_the_mavros_endpoint_is_created_once_and_replaced_when_it_moves(ardupilot_manager):
+    import pool_blueos_setup as setup
+    url = f"http://127.0.0.1:{ardupilot_manager.server_port}"
+    setup.set_mavros_endpoint(url, "172.31.250.1:14555")
+    (ep,) = [e for e in ardupilot_manager.endpoints if e["name"] == setup.MAVROS_ENDPOINT]
+    assert (ep["connection_type"], ep["place"], ep["argument"], ep["persistent"]) == ("udpout", "172.31.250.1", 14555, True)
+    setup.set_mavros_endpoint(url, "172.31.250.1:14555")
+    assert ardupilot_manager.log == [("POST", [setup.MAVROS_ENDPOINT])], "the same endpoint again: nothing to do"
+    setup.set_mavros_endpoint(url, "192.168.2.50:14555")                    # ROS moved to a Pi on the LAN
+    assert ardupilot_manager.log[1:] == [("DELETE", [setup.MAVROS_ENDPOINT]), ("POST", [setup.MAVROS_ENDPOINT])]
+    assert [e["place"] for e in ardupilot_manager.endpoints if e["name"] == setup.MAVROS_ENDPOINT] == ["192.168.2.50"]
+    assert any(e["name"] == "Internal Link" for e in ardupilot_manager.endpoints), "BlueOS's own endpoints untouched"
+    with pytest.raises(SystemExit, match="HOST:PORT"):
+        setup.mavros_endpoint("14555")
+
+
+def test_rov_sim_mavros_listens_where_the_endpoint_sends():
+    """deploy/targets/rov-sim.example reads the endpoint pool_blueos_setup.py creates on BlueOS's side of the bridge."""
+    t = yaml.safe_load((ROOT / "deploy/targets/rov-sim.example").read_text())
+    assert t["fcu_url"] == "udp://:14555@"
+    assert t["mavros_control"] is True and t["mavros_system_id"] not in (1, 255)
+    host = next(iter(SERVICES["blueos-local"]["networks"].values()))["ipv4_address"].rsplit(".", 1)[0] + ".1"
+    assert host == "172.31.250.1", "the host's side of the BlueOS bridge"

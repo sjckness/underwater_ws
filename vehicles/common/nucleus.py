@@ -488,7 +488,10 @@ class Nucleus:
                     buf = b""
                     logged = False
                     while not dev._stop.is_set():
-                        data = sock.recv(4096)
+                        try:
+                            data = sock.recv(4096)
+                        except socket.timeout:          # the sender's send timeout is the socket's: not an EOF
+                            continue
                         if not data:
                             break
                         buf += data
@@ -530,8 +533,11 @@ class Nucleus:
                 log.info("nucleus: data client %s:%d", *self.client_address[:2])
                 try:
                     while not dev._stop.is_set():
-                        if not sock.recv(4096):          # input is ignored; EOF ends the client
-                            break
+                        try:
+                            if not sock.recv(4096):      # input is ignored; EOF ends the client
+                                break
+                        except socket.timeout:
+                            continue
                 except OSError:
                     pass
                 finally:
@@ -570,6 +576,10 @@ class Nucleus:
             for sock, lock in targets:
                 try:
                     with lock:
+                        # a send timeout, so a stuck client cannot stall the stream. It is the socket's, so it also
+                        # bounds the client thread's recv: those threads take a timeout as "nothing yet", not EOF.
+                        # (Before 2026-11-30 they took it as EOF: a client silent for 1 s after a command was
+                        # dropped, which cut BlueOS's Nortek extension off right after its UPDATEPOS.)
                         sock.settimeout(1.0)
                         sock.sendall(data)
                 except OSError:

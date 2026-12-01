@@ -6,7 +6,7 @@ ArduSub mixes a pilot demand (roll, pitch, yaw, climb, forward, lateral) into mo
 the autopilot flies a different vehicle from the one we simulate: before M11 the two front horizontals and every
 vertical were reversed, so a climb demand drove the vehicle down.
 
-The tables below are copied from ArduPilot tag ArduSub-4.5.7 (commit 30257f01185471ab4c1ac544e47d1b4437e44c98),
+The tables (vehicles/common/mixer.py) are copied from ArduPilot tag ArduSub-4.5.7 (commit 30257f01185471ab4c1ac544e47d1b4437e44c98),
 libraries/AP_Motors/AP_Motors6DOF.cpp, SUB_FRAME_VECTORED and SUB_FRAME_VECTORED_6DOF; SIM_Submarine.cpp at the
 same tag has the identical rows. Motor n is SERVOn (the default SERVOn_FUNCTION), i.e. JSON pwm[n - 1].
 """
@@ -18,29 +18,15 @@ import numpy as np
 import pytest
 
 from vehicles.common import dynamics as D
+from vehicles.common.mixer import DEMANDS, VECTORED, VECTORED_6DOF  # the tables, copied from AP_Motors6DOF.cpp
+from vehicles.common import mixer as M
 
 CONFIG = Path(__file__).resolve().parents[2] / "vehicles"
-
-#            roll  pitch  yaw  climb  forward  lateral
-VECTORED_6DOF = np.array([
-    [0, 0, 1, 0, -1, 1],
-    [0, 0, -1, 0, -1, -1],
-    [0, 0, -1, 0, 1, 1],
-    [0, 0, 1, 0, 1, -1],
-    [1, -1, 0, -1, 0, 0],
-    [-1, -1, 0, -1, 0, 0],
-    [1, 1, 0, -1, 0, 0],
-    [-1, 1, 0, -1, 0, 0],
-], float)
-VECTORED = np.vstack([VECTORED_6DOF[:4], [[1, 0, 0, -1, 0, 0], [-1, 0, 0, -1, 0, 0]]])
 
 FILES = {
     "bluerov2_heavy/vehicle.yaml": ("vectored_6dof", VECTORED_6DOF),
     "bluerov2/vehicle.yaml": ("vectored", VECTORED),
 }
-DEMANDS = ("roll", "pitch", "yaw", "climb", "forward", "lateral")
-
-
 def wrench_signs_of(factors: np.ndarray) -> np.ndarray:
     """The wrench (Fx, Fy, Fz, Mx, My, Mz) signs, body FRD, that SITL gives a positive output of each motor."""
     roll, pitch, yaw, climb, fwd, lat = factors.T
@@ -88,3 +74,14 @@ def test_a_pilot_demand_moves_the_vehicle_that_way(vehicle_file, demand, dof, si
         assert np.allclose(tau, 0.0), tau
         return
     assert sign * tau[dof] > 1.0, f"{demand}: wrench {np.round(tau, 3)}"
+
+
+def test_the_mixer_normalises_each_group_on_its_own():
+    """AP_Motors6DOF: full forward plus full lateral saturates the horizontals and is scaled to keep its direction;
+    the verticals are a separate group and do not shrink with it."""
+    out = M.mix(VECTORED_6DOF, forward=1.0, lateral=1.0, climb=0.5)
+    assert np.allclose(np.abs(out[:4]), [0.0, 1.0, 1.0, 0.0])
+    assert np.allclose(out[4:], -0.5)
+    assert np.allclose(M.mix(VECTORED_6DOF, forward=0.3), 0.3 * VECTORED_6DOF[:, 4])
+    assert M.pwm(1.0) == 1900.0 and M.pwm(-1.0) == 1100.0
+    assert M.stick_to_norm(1000, 0.5) == 0.5 and M.stick_to_norm(1000, 1.0) == 1.0 and M.stick_to_norm(-2000, 1.0) == -1.0

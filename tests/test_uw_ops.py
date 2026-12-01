@@ -196,6 +196,22 @@ def test_shipped_rov_targets_are_complete():
             assert (targets.WS / "ros" / "src" / p / "package.xml").is_file()
 
 
+def test_mavros_control_is_a_target_opt_in():
+    assert deploy.mavros_args({}) == "", "a vehicle target: telemetry only, MAVROS's default identity"
+    assert deploy.mavros_args({"mavros_control": True, "mavros_system_id": 254}) == "control:=true system_id:=254 "
+    rov = yaml.safe_load((targets.DIR / "rov.example").read_text())
+    assert not rov.get("mavros_control"), "the real ROV stays telemetry only"
+    assert not rov.get("launch") and "station_keeper" not in rov["packages"]
+
+
+def test_extra_launches_are_deployed_packages():
+    sim = yaml.safe_load((targets.DIR / "rov-sim.example").read_text())
+    assert deploy.extra_launches(sim) == [("station_keeper", "keeper.launch.py", "station_keeper.log"),
+                                          ("cost_monitor", "cost_monitor.launch.py", "cost_monitor.log")]
+    with pytest.raises(remote.RemoteError, match="deployed package"):
+        deploy.extra_launches({"packages": ["rov_bringup"], "launch": ["station_keeper keeper.launch.py"]})
+
+
 # ------------------------------------------------------------------------------------------------ sysid
 def test_sysid_write_replaces_only_the_estimated_line(tmp_path):
     src = targets.WS / "vehicles" / "bluerov2_heavy" / "vehicle.yaml"

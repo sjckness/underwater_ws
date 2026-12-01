@@ -1,0 +1,14 @@
+# M12 P9: the 2 x 2 station-keeping bench (sim/tools/bench.py). Controllers x DVLs x current speeds x directions.
+#   python3 sim/tools/bench.py session --grid station_keeping        # ~3.5 h; --resume DIR to continue one
+controllers: [poshold, keeper]      # ArduSub's POSHOLD (keeper in neutral) | ros/src/station_keeper in hold (ALT_HOLD)
+dvls: [a50, nucleus]                # one block each: physics, SITL (wiped) and the BlueOS extension restarted
+speeds_mps: [0.0, 0.1, 0.25, 0.4, 0.55, 0.7]
+# where the water flows towards, relative to the vehicle's heading [deg]: 0 = from astern (pushes it ahead),
+# 90 = from port (pushes it to starboard), 180 = head-on. Speed 0 runs once per cell, whatever the direction.
+directions_deg: [0, 45, 90, 135, 180]
+repeats: 1
+depth_m: 2.0
+center: [25.0, 12.5]                # tank x, y [m]: the 50 x 25 pool's middle, 12 m from every wall
+heading_enu_deg: 90.0               # the vehicle's heading at the start (pool.yaml vehicle.start)
+timing: {base_s: 15, ramp_s: 3, hold_s: 60, recovery_s: 20, steady_s: 30}
+abort: {error_m: 2.5}

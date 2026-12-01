@@ -458,6 +458,228 @@ python3 sim/tools/pool_blueos_setup.py --blueos http://127.0.0.1:28080 --rtsp rt
 
 Una prova per DVL: il confronto vero lo farà il banco (P9), con le ripetizioni.
 
+**Corretto il 2026-11-30: i client dei DVL emulati non cadono più dopo un comando.** Il thread che manda i dati
+mette un timeout di 1 s sul socket del client, e quel timeout valeva anche per la `recv` del thread che legge i
+comandi: dopo un comando, un secondo di silenzio veniva preso per una chiusura e il client veniva staccato.
+- L'estensione di Nortek manda due `UPDATEPOS` a ogni "set current position" (`pool_blueos_setup.py --nucleus` lo fa)
+  e poi solo ascolta. Veniva staccata 1 s dopo, il flusso verso ArduSub si fermava, e l'EKF passava in "constant
+  position mode": niente posizione, niente `LOCAL_POSITION_NED`.
+- L'A50 aveva lo stesso difetto. L'estensione Water Linked, dopo l'avvio, non manda comandi, quindi non si vedeva.
+- Ora un timeout in lettura vuol dire "ancora niente" (`tests/rov/test_a50.py`, `test_nucleus.py`).
+
+## Station keeper ROS (M12 P8)
+
+Un controllore nostro che tiene il ROV fermo sul posto, in alternativa a POSHOLD di ArduSub: `ros/src/station_keeper`
+(README lì). Gira nell'estensione ROS 2 di BlueOS (`rov-sim` su linus; poi sulla Pi) accanto a MAVROS.
+- **Come comanda.** ArduSub resta in ALT_HOLD: profondità e prua le tiene lui. Il keeper manda solo gli stick
+  orizzontali (MANUAL_CONTROL a 20 Hz) attraverso MAVROS, come farebbe un pilota.
+- **Cosa misura.** La posizione stimata da ArduSub (`/rov1/mavros/local_position/odom`: EKF3 con il DVL attraverso
+  l'estensione BlueOS). Niente verità della simulazione nel controllo.
+- **Il controllore** (`core.py`, senza ROS): un PID nel piano con i guadagni dal modello (20 kg, ω 1,0 rad/s, ζ 0,9),
+  anti-windup, feed-forward della resistenza e la catena stick → forza di ArduSub invertita (guadagno del joystick,
+  mixer, banda morta e curva dei T200).
+
+**Il posto di pilota.** ArduSub prende gli stick solo dal sistema in `SYSID_MYGCS`: 255 è Cockpit, 254 è MAVROS del
+keeper (non 1: il router di BlueOS 1.5 è già 1/191, vedi `ros/src/rov_bringup/README.md`).
+- `mode neutral` o `hold`: prima gli stick neutri, poi `SYSID_MYGCS=254`. Da lì Cockpit non guida più, ma può sempre
+  disarmare.
+- `mode off`: prima `SYSID_MYGCS=255`, poi gli stick si fermano. Cockpit torna a guidare.
+- Un solo mittente conta alla volta, quindi il failsafe dell'input del pilota (`FS_PILOT_INPUT`, disarmo dopo 3 s)
+  resta acceso e prende anche un keeper che muore. Se muore con il posto preso, il ROV si disarma e Cockpit resta muto
+  finché `SYSID_MYGCS` non torna a 255 (pagina parametri di BlueOS, o il keeper rilanciato: se lo trova ancora a 254 lo
+  restituisce da solo).
+
+**Avvio** (scenario C, `uw pool` o la fisica da sola già su):
+
+```bash
+python3 sim/tools/pool_blueos_setup.py --blueos http://127.0.0.1:28080 --rtsp rtsp://172.31.250.1:8654/rov \
+    --dvl http://172.31.250.3 --mavros-endpoint 172.31.250.1:14555      # l'endpoint di BlueOS per MAVROS
+docker compose -f deploy/docker/compose.rov-sim.yaml up -d             # l'estensione ROS 2
+python -m uw deploy rov-sim --yes --start                              # MAVROS (control) + keeper, mode off
+export ROS_DOMAIN_ID=73 FASTDDS_BUILTIN_TRANSPORTS=UDPv4               # dall'host di linus verso l'estensione
+ros2 param set /rov1/station_keeper mode hold                          # in ALT_HOLD, armato
+ros2 param set /rov1/station_keeper mode off                           # restituisce il posto a Cockpit
+python3 sim/tools/keeper_smoke.py [--current 0.3 --current-dir 0] [--handover-s 1800]   # la prova completa
+```
+
+- `js_gain` del keeper deve valere quanto il guadagno del joystick di ArduSub: 0,5 all'avvio (`JS_GAIN_DEFAULT`), 1,0
+  nel banco. I tasti del gamepad che lo cambiano in ArduSub il keeper non li vede. `keeper_smoke.py` lo allinea a
+  `JS_GAIN_DEFAULT`.
+- `pool.parm` ora manda `LOCAL_POSITION_NED` a BlueOS a 10 Hz (`SR0_POSITION 10`, prima 3).
+
+**Due errori diversi.** `keeper_smoke.py` ne riporta due:
+- quello del keeper: la posizione stimata contro il punto che ha preso;
+- quello vero: la distanza reale dal punto di partenza, da simctl.
+
+La differenza è la deriva della stima, cioè della navigazione stimata del DVL. È la stessa per POSHOLD, che usa lo
+stesso EKF. Il banco (P9) le misura tutte e due per ogni prova.
+
+**Misurato** (2026-11-30, linus, fisica da sola + SITL + estensione, keeper nell'estensione rov-sim,
+`keeper_smoke.py`, vasca 50 × 25 al centro, 2 m di profondità; corrente 0,30 m/s di traverso, accesa in 3 s):
+
+| Cosa | A50 | Nucleus1000 |
+|---|---|---|
+| Acqua ferma, 30 s: errore del keeper sulla stima (RMS) | 1,2 cm | 0,9 cm |
+| Lo stesso, errore vero (RMS / max) | 2,9 / 4,4 cm | 5,2 / 8,1 cm |
+| Corrente 0,30 m/s di traverso: picco sulla stima / vero | 27,7 / 32,2 cm | 31,1 / 34,6 cm |
+| Lo stesso, a regime (ultimi 30 s su 60), RMS sulla stima | 1,3 cm | 1,0 cm |
+| Lo stesso, RMS vero | 14,2 cm | 17,9 cm |
+| Deriva della stima dalla verità, 2 minuti di hold | 22,6 cm | 21,3 cm |
+| Il posto restituito a Cockpit, ancora armato | sì | sì |
+
+Guadagno del joystick 0,5 con l'A50 (default), 1,0 con il Nucleus (SITL con `bench.parm`).
+
+**Passaggio di comando per 30 minuti** (`keeper_smoke.py --handover-s 1800`, A50): il keeper alterna hold e off ogni
+30 s, mentre un finto Cockpit (pymavlink, GCS 255/190) manda i suoi stick a 25 Hz per tutto il tempo. Risultato: 57
+passaggi, mai un disarmo. La prova con il vero Cockpit e il gamepad resta da fare.
+
+- Il keeper tiene la sua stima entro 1–2 cm, anche a regime nella corrente: l'integratore e il feed-forward fanno il
+  loro lavoro.
+- L'errore vero è dominato dalla deriva della stima, circa 2 mm/s da fermo con tutti e due i DVL (21–23 cm in 2
+  minuti), che il keeper non può vedere. È il bias lento del modello dei DVL (`bias_sigma_mps` 1 mm/s,
+  `bias_time_s` 120 s in `pool.yaml`, valori non verificati) integrato dall'EKF.
+- Il picco all'accensione della corrente (28 cm sulla stima, con il guadagno del joystick a 0,5) è più alto di quello
+  di POSHOLD (12,6 cm): un keeper più rigido (ω 1,3) lo dimezza nel modello. Il confronto vero è del banco.
+
+## Costo computazionale (M12 P7)
+
+Quanto costa ogni pezzo dello stack, una volta al secondo, in tre posti: una pagina web, Foxglove e Cockpit.
+
+```
+ uw pool (render) ─┐ UDP 9021, uwmetrics/1, 1 Hz          ┌─> http://<host sim>:9022/      tabella + sparkline (IFrame di Cockpit)
+ fisica ───────────┤                                       ├─> http://<host sim>:9022/json  ─> cost_monitor (estensione / Pi)
+ cost_monitor ─────┘ (il costo della macchina ROS)         │        └─> /sim/cost/** in ROS ─> Foxglove ws://<macchina ROS>:8766
+                     sim/tools/costprobe.py (host sim) ────┤
+ container docker ── cgroup v2 (cpu.stat, memory.current) ─┤
+ GPU ─────────────── NVML (utilizzo, VRAM per processo) ───┘──> NAMED_VALUE_FLOAT via mavlink2rest ─> Cockpit
+```
+
+- **Chi misura.**
+  - `uw pool` e la fisica mandano i propri numeri (`uw/metrics.py`): fps, tempi di render, acqua e loop, video,
+    pacchetti/s, tempo di passo p95, stalli, report dei DVL, più CPU e RSS del processo. Li manda un thread a 1 Hz,
+    mai quello della fisica o del render.
+  - La sonda (`sim/tools/costprobe.py`, sull'host della simulazione) legge i container dai loro cgroup (nomi da
+    `docker ps` ogni 10 s), la GPU con NVML (la VRAM di ogni processo va al suo container), l'host da `/proc`, e se
+    stessa.
+  - `ros/src/cost_monitor`, nell'estensione e poi sulla Pi, aggiunge la macchina su cui gira (`ros_host`).
+- **CPU** in % di un core (100 = un core pieno), come `docker stats`.
+
+**Avvio:**
+
+```bash
+python3 sim/tools/costprobe.py --blueos http://127.0.0.1:28080       # pagina su :9022, valori a Cockpit
+python -m uw deploy rov-sim --yes --start                             # cost_monitor + Foxglove bridge su 8766
+```
+
+- **Foxglove.** *Open connection* → `ws://<macchina ROS>:8766` (su linus `ws://localhost:8766`; la 8765 dell'host è
+  già occupata). Poi *Import layout* da `sim/config/foxglove/`:
+  - `cost.json`: CPU, memoria, GPU, simulatore, diagnostica;
+  - `pool_ops.json`: errore del keeper, EKF, stato, costo;
+  - `bench.json`: stick, forze e integratore del keeper.
+- **Cockpit.** Due strade:
+  - widget *IFrame* con `http://<host sim>:9022/`;
+  - una decina di `NAMED_VALUE_FLOAT` (`cpu_host`, `gpu_util`, `vram_mb`, `fps`, `render_ms`, `phys_hz`,
+    `phys_p95`, `cpu_sitl`, `cpu_blueos`, `cpu_ros`, `ram_host`), mandati a mavlink2rest con l'header del
+    veicolo (1/98). Entrano nello stato di mavlink2rest, che è quello che Cockpit legge.
+
+**Misurato** (2026-11-30, linus: `uw pool` headless, A50, BlueOS locale, estensione rov-sim con keeper e
+cost_monitor):
+
+| Cosa | Valore |
+|---|---|
+| Componenti aggiornati a 1 Hz | 13: `pool`, `physics`, i 7 container (Isaac, SITL, BlueOS, estensione DVL, gateway, mediamtx, estensione ROS), `gpu`, `host`, `ros_host`, `costprobe` |
+| CPU dei container contro `docker stats`, stesse finestre | entro ±7 % |
+| VRAM contro `nvidia-smi` | uguale (4620 contro 4621 MB). NVML v2: "used" senza la memoria riservata dal driver; la v1 dava il 30 % in più |
+| VRAM del container di Isaac | 3,27 GB, attribuita dal PID |
+| Costo della sonda / di cost_monitor / del bridge Foxglove (in % di un core, su 60 s) | 0,53 / 0,40 / 0,15 % |
+| `uw pool` | 30 fps, render 6,9 ms, acqua 1,6 ms |
+| Fisica | 400 pacchetti/s, passo p95 0,39 ms |
+| `NAMED_VALUE_FLOAT` in mavlink2rest | presenti, circa 9 Hz complessivi (11 nomi a 1 Hz) |
+
+- **In Cockpit non è ancora provato:** non c'era un Cockpit aperto. Da verificare che i widget MAVLink di Cockpit 1.19
+  mostrino quei nomi; se no, resta il widget IFrame con la pagina.
+- **La Work non è provata.** Lì `uw pool` gira nativo su Windows: manda le metriche a `127.0.0.1:9021`, che con la
+  rete mirrored è la sonda in WSL, e la GPU la misura lui stesso (NVML), perché da WSL non si vede.
+
+## Banco di station keeping 2 × 2 (M12 P9)
+
+Confronta i due controllori (POSHOLD di ArduSub e il keeper ROS) con i due DVL (A50 e Nucleus1000) sotto correnti di
+velocità e direzione diverse. Gira dall'host della simulazione: `sim/tools/bench.py`.
+
+```bash
+python3 sim/tools/bench.py plan --grid smoke                         # le prove, senza far niente
+python3 sim/tools/bench.py session --grid smoke                      # circa 15 min
+python3 sim/tools/bench.py session --grid station_keeping            # circa 3,7 h; --resume output/bench/<dir>
+python3 sim/tools/bench.py report output/bench/<dir>                 # rifà tabelle e grafici
+```
+
+**Cosa deve essere già su.** Lo stack dello scenario C (BlueOS locale, `blueos-local`) e l'estensione ROS rov-sim con
+MAVROS in controllo e il keeper (`uw deploy rov-sim --start`). La fisica no: la gestisce il banco, e se ne trova una
+accesa si ferma (`--keep-physics` per usare quella).
+
+**Un blocco per DVL**, nell'ordine che la trappola dell'EKF richiede:
+1. riavvia la fisica senza Isaac con il preset del DVL (`python -m uw py -m vehicles.common.physics_proc
+   [--preset nucleus]`);
+2. ricrea SITL con l'eeprom cancellata e i parametri del banco: `pool.parm`, `nucleus.parm` per il Nucleus, e
+   `bench.parm`, che mette `JS_GAIN_DEFAULT 1.0`;
+3. lascia accesa solo l'estensione BlueOS di quel DVL;
+4. configura BlueOS (`pool_blueos_setup.py --dvl | --nucleus --mavros-endpoint`);
+5. fa i controlli: prua di ArduSub su quella vera entro 3° per 5 s, DVL agganciato, keeper vivo e al posto di
+   pilota.
+
+**Una prova** (controllore × velocità × direzione rispetto alla prua × ripetizione):
+1. **Reset:** acqua ferma, ALT_HOLD, keeper in neutral, ROV al centro della vasca alla profondità del banco
+   (`reposition` di simctl, solo orizzontale), |v| < 2 cm/s.
+2. **Aggancio:** POSHOLD con il keeper in neutral, oppure il keeper in hold. Così gli stick arrivano dalla stessa
+   fonte in tutte e due le celle.
+3. **Sequenza:** `base_s` di acqua ferma, la corrente con una rampa di `ramp_s`, `hold_s` di corrente, poi la
+   corrente spenta e `recovery_s` di recupero.
+4. **Abort** se il ROV va oltre 2,5 m dal punto, se spinge il limite morbido, o se cambiano il modo o l'armamento.
+
+La direzione è rispetto alla prua: 0 = da poppa, 90 = da sinistra, 180 = di prua.
+
+**Le metriche** (`sim/tools/bench_metrics.py`, numpy) vengono dalla verità di simctl a 50 Hz:
+- errore orizzontale RMS, massimo e p95 per finestra, con l'offset a regime lungo e attraverso la corrente;
+- tempo di assestamento;
+- errore di prua e di profondità;
+- sforzo: Σ|T| dt e Σ|T|^1,5 dt;
+- saturazione;
+- **deriva della stima** dalla verità: è ciò che separa il DVL dal controllo, perché l'EKF è lo stesso per i due
+  controllori;
+- aggancio del DVL.
+
+**Uscita:** `output/bench/<UTC>_<git>/`, con dentro:
+- `session.json`;
+- `trials.csv`, una riga per prova, scritta appena la prova finisce: `--resume` riparte da lì;
+- `series/<prova>.csv.gz`;
+- `plots/` (heatmap velocità × direzione, polari, barre a 0,25 e 0,4 m/s);
+- `report.md`.
+
+**Misurato** (2026-11-30, linus, `--grid smoke`, una sessione da sola dall'inizio al report: **10,5 minuti**, 8 prove
+su 8):
+
+| Controllore | DVL | Corrente | RMS a regime | Picco | Deriva della stima |
+|---|---|---|---|---|---|
+| POSHOLD | A50 | ferma | 6,0 cm | 6,9 cm | 10,2 cm |
+| keeper | A50 | ferma | 7,6 cm | 8,9 cm | 8,0 cm |
+| POSHOLD | A50 | 0,3 m/s da sinistra | 7,5 cm | 10,3 cm | 16,5 cm |
+| keeper | A50 | 0,3 m/s da sinistra | 5,4 cm | 31,2 cm | 9,9 cm |
+| POSHOLD | Nucleus1000 | ferma | 11,7 cm | 14,9 cm | 17,7 cm |
+| keeper | Nucleus1000 | ferma | 4,9 cm | 5,9 cm | 5,2 cm |
+| POSHOLD | Nucleus1000 | 0,3 m/s da sinistra | 9,1 cm | 18,1 cm | 7,8 cm |
+| keeper | Nucleus1000 | 0,3 m/s da sinistra | 7,5 cm | 28,9 cm | 3,4 cm |
+
+- Una prova per cella: le differenze a regime sono dentro la deriva della stima, che vale 3–18 cm per prova.
+- Quello che si vede già è il picco all'accensione della corrente: il keeper (ω 1,0 rad/s) arriva a circa 30 cm,
+  POSHOLD a 10–18 cm.
+- Il confronto vero lo fa la griglia completa, con le ripetizioni.
+
+Due correzioni venute fuori facendo girare il banco:
+- **Il reset.** ALT_HOLD tiene la profondità di ArduSub, il cui zero è il baro calibrato con il ROV a galla. La
+  profondità vera si ferma qualche cm sopra il target, quindi il reset ora chiede "fermo e vicino", non "entro 5 cm".
+- **Il keeper dopo un riavvio di SITL.** Dopo il riavvio il keeper credeva di avere ancora il posto di pilota (il
+  riavvio dura meno del timeout di 10 s di MAVROS). Ora a ogni blocco il banco lo mette in off e poi in neutral.
+
 ## Riconoscimento con YOLO
 
 `ros/src/yolo_detector` fa girare un modello Ultralytics sulla camera di bordo, sull'host con ROS 2 Jazzy. Legge lo stesso stream H.264 che BlueOS passa a Cockpit (`rtsp://127.0.0.1:8654/rov`), quindi:
@@ -512,6 +734,10 @@ ros/src/yolo_detector/run.sh --no-ros --source video.mp4 --video-out out.mp4   #
 | BlueOS | UDP 14551 | MAVLink da SITL (master della board Manual) |
 | BlueOS | TCP 80, 6020, 6021; UDP 3478 + WebRTC | UI, camera manager, segnalazione e media WebRTC per Cockpit |
 | BlueOS | UDP 14550 | "GCS Server Link" di BlueOS: un QGC si collega qui |
+| macchina ROS (linus o la Pi) | UDP 14555 | MAVROS ← l'endpoint `uw-ros-mavros` di BlueOS (udpout, `pool_blueos_setup.py --mavros-endpoint`) |
+| macchina sim | UDP 9021 | metriche `uwmetrics/1` verso `costprobe.py` (da `uw pool`, dalla fisica, da `cost_monitor`) |
+| macchina sim | TCP 9022 | la pagina dei costi di `costprobe.py` (`/` per l'IFrame di Cockpit, `/json`) |
+| macchina ROS (linus o la Pi) | TCP 8766 | Foxglove bridge di `cost_monitor` (la 8765 su linus è occupata) |
 
 ## Prestazioni misurate (linus, RTX 5050 8 GB, 2026-11-25)
 

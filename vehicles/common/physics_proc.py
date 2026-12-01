@@ -215,6 +215,8 @@ def child_main(argv=None) -> int:
             if writer:
                 writer.control = control
         server.start()
+        from uw.metrics import Emitter
+        metrics = Emitter("physics", metrics_collect(server, devices)).start()      # UW_METRICS=off: none
     except Exception:  # noqa: BLE001 - reported to the parent through STATUS, the traceback on stderr
         log.exception("physics: could not start")
         if control is not None:
@@ -264,6 +266,7 @@ def child_main(argv=None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        metrics.close()
         if control is not None:
             control.close()
         server.close()
@@ -274,6 +277,36 @@ def child_main(argv=None) -> int:
             del arr
             shm.close()
     return 0 if server.error is None else 1
+
+
+def metrics_collect(server, devices: dict):
+    """What the physics reports to the cost monitor every second (uw/metrics.py, M12 P7): packet rate, step time,
+    stalls, SITL alive, and each emulated device's reports and clients. Runs in the emitter's thread: it only reads
+    counters, and copies the step-time deque (retrying if the physics thread appends meanwhile)."""
+    prev = {"t": None, "packets": 0}
+
+    def collect() -> dict:
+        now, pk = time.monotonic(), server.packets
+        hz = (pk - prev["packets"]) / (now - prev["t"]) if prev["t"] is not None and now > prev["t"] else None
+        prev.update(t=now, packets=pk)
+        ms = []
+        for _ in range(3):
+            try:
+                ms = sorted(server.step_ms)
+                break
+            except RuntimeError:                    # "deque mutated during iteration"
+                continue
+        m = {"packets_hz": hz, "stalls": server.stalls, "sitl": bool(server.sitl_alive()), "sim_t": server.state.t}
+        if ms:
+            m.update(step_p50_ms=ms[len(ms) // 2], step_p95_ms=ms[min(len(ms) - 1, int(0.95 * len(ms)))],
+                     step_max_ms=ms[-1])
+        for name, d in devices.items():
+            c = getattr(d, "count", {})
+            m[f"{name}_reports"] = c.get("velocity", c.get("bottom_track", 0))
+            m[f"{name}_locked"] = c.get("locked", 0)
+            m[f"{name}_clients"] = getattr(d, "clients", None)
+        return m
+    return collect
 
 
 def get_depth(cfg: dict, p_tank) -> float:
