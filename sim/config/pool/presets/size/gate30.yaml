@@ -1,0 +1,131 @@
+# Size preset "gate30" (python -m uw pool --preset gate30): open sea instead of the tiled pool. A 30 x 30 m site with
+# 30 m of water, an uneven, dirty seabed, and across it a concrete wall with a vertical-lift gate: an 8 m clear
+# opening between two steel U guides 0.20 m thick, a barred leaf running in them, a gantry with the hoist on top.
+# Turbid green coastal water, rocks, rubble, junk, algae, and particles drifting about.
+#
+# Built by physics/site_geometry.py (the solids and the seabed: what the camera sees is what the DVL's beams hit) and
+# sim/site_scene.py (looks, algae, drifting particles). Frames as the pool: ENU, origin at a corner of the site, z up
+# from the soft bound's floor (z = 0, under the lowest point of the seabed); the wall runs along x at y = site.gate.y_m,
+# the vehicle starts on the y < y_m side, facing the gate.
+#
+# Not physics: nothing collides (as in the pool, docs/pool.md). The vehicle's only bound is the soft box of pool.size,
+# so it can fly through the wall, the leaf and the rocks.
+scene:
+  name: gate30
+pool:
+  size: [30.0, 30.0, 30.0]        # the site's footprint x, y and the height of the soft bound's box [m]
+  water_level: 30.0               # free surface above z = 0: 29-30 m of water over the seabed
+  ladder: false
+  props: []
+  objects:                        # junk a COCO detector knows, on the seabed (z = above the local seabed), and a diver
+    - {id: bottle, at: [0.42, 0.40], yaw_deg: 70}
+    - {id: bottle, name: bottle_2, at: [0.61, 0.47], yaw_deg: -20}
+    - {id: chair, at: [0.30, 0.50], yaw_deg: 160}
+    - {id: suitcase, at: [0.66, 0.36], yaw_deg: 25}
+    - {id: bicycle, at: [0.37, 0.30], yaw_deg: -60}
+    - {id: daypack, at: [0.55, 0.33], yaw_deg: 110}
+    - {id: ball, at: [0.47, 0.82]}
+    - {id: diver, at: [0.57, 0.52], z: 1.2, yaw_deg: 200}   # in front of the gate, looking at it
+
+site:
+  seabed:
+    cell_m: 0.25                  # mesh and ray-cast resolution
+    base_m: 0.70                  # mean height above z = 0
+    relief_m: 0.35                # small-scale roughness, fBm amplitude (lumps, holes, ruts)
+    swell_m: 0.45                 # long undulation
+    swell_wavelength_m: 14.0
+    scour_m: 0.55                 # the hole the flow digs on both sides of the opening
+    silt_bank_m: 0.30             # silt heaped against the wall away from the opening
+    texture_px: 2048              # the seabed's albedo, over the whole site (1.5 cm a pixel)
+  gate:
+    x_m: 15.0                     # the opening's centre along the wall
+    y_m: 18.0                     # the wall's centre line
+    opening_m: 8.0                # clear width between the guides' flanges
+    opening_height_m: 7.0         # from the sill to the lintel
+    wall_height_m: 11.0           # top of the wall above the sill
+    wall_thickness_m: 1.5
+    guide_thickness_m: 0.20       # web and flanges of the U guides
+    guide_gap_m: 0.30             # the slot the leaf runs in
+    guide_depth_m: 0.45           # how far the leaf's edges go into the guides
+    open: 0.45                    # 0 = closed on the sill, 1 = lifted by the whole opening height
+    leaf_thickness_m: 0.24
+    leaf_frame_m: 0.30            # the leaf's perimeter beams
+    bar_pitch_m: 0.40             # vertical bars of the grating, centre to centre
+    bar_size_m: [0.06, 0.14]      # along x, along y
+    stiffener_pitch_m: 1.6        # horizontal stiffeners
+    gantry: true                  # the guides go on above the wall, joined by a beam carrying the hoist
+  rocks: {count: 55, radius_m: [0.12, 0.85]}
+  rubble: {count: 30, size_m: [0.25, 1.1]}       # broken concrete, mostly at the foot of the wall
+  debris: {tires: 3, pipes: 5, planks: 9, cans: 14, rebar: 12}
+  algae:
+    kelp_clumps: 22
+    blades_per_clump: [6, 16]
+    blade_length_m: [0.5, 2.3]
+    sway_deg: 9.0                 # how far the blades lean with the swell, and its period
+    sway_period_s: 6.0
+  fouling:                        # what grows on the structures (sim/site_scene.py, visual only)
+    barnacles: 9000
+    mussel_clusters: 2200
+    sponges: 600
+    weed_tufts: 4500              # hanging filamentous weed
+    silt_caps: true               # silt settled on every ledge that looks up
+    low_bias_m: 7.0               # growth thins out with height above the seabed (e-folding length)
+  drift:
+    enabled: true                 # the particles move every frame (off: frozen where they start)
+    snow_count: 9000              # marine snow in a box that follows the vehicle (world-fixed, recycled at its faces)
+    snow_box_m: 8.0
+    snow_radius_mm: [2.0, 9.0]
+    snow_sink_mps: 0.012
+    debris_count: 220             # leaves, plastic, twigs, foam, weed, sludge clumps over the whole site
+    debris_size_m: [0.03, 0.18]
+    jet_count: 45                 # started near the opening on the upstream side, carried through it by site.flow
+    mean_mps: 0.04                # a uniform drift along the wall (+x), on top of `current` and site.flow
+    wander_m: 0.8                 # amplitude of each particle's own slow wandering
+  flow:                           # water through the gate (vehicles/common/gate_flow.py): it pushes the vehicle and
+                                  #   carries the particles. Mass is conserved: what goes through the opening comes
+                                  #   from, and leaves by, the site's open sides (x = 0, x = L, and y = 0 or y = W)
+    enabled: true
+    speed_mps: 0.35               # mean velocity in the opening; + = out of the gate towards -y (the start side)
+    amplitude_mps: 0.55           # a slow swing on top: with amplitude > speed the flow reverses part of the time
+    period_s: 240.0
+    gust: {sigma_mps: 0.08, time_s: 12.0}   # turbulent fluctuations
+    table: []                     # [[t_s, speed_mps], ...] instead of speed/amplitude, repeating
+    ramp_s: 20.0                  # from still water at the start
+    spread: 0.20                  # how fast the jet layer thickens, per metre from the opening
+    modes: 160                    # terms of the plan-view series
+  sun:                            # what is left of daylight at 25-30 m in green water
+    intensity: 900.0
+    color: [0.55, 0.85, 0.75]
+    elevation_deg: 65.0
+    azimuth_deg: 120.0
+    angle_deg: 25.0               # a wide source: soft, washed-out shadows
+
+lights:                           # lights.ceiling is not used here: no test hall over the sea
+  dome: 60.0                      # the diffuse light of the water column
+
+water:
+  temperature_c: 16.0             # coastal sea. GUESS
+  salinity_psu: 37.0
+  # Coastal green water, GUESS by eye: red gone in 2 m, blue absorbed by dissolved matter, green carries furthest.
+  beta_d: [0.50, 0.10, 0.17]
+  beta_b: [0.45, 0.09, 0.15]
+  b_inf: [0.025, 0.11, 0.09]
+  b_inf_gain: 0.5                 # 25-30 m down the water column is lit far less than the pool's hall
+  turbidity_per_m: 0.70           # a dark target fades at about 3.9 / (0.10 + 0.70) = 5 m: the gate is a shape at 4 m,
+                                  #   detail within 2-3 m. --set water.turbidity_per_m=0.3 for 10 m, --preset murky 2.5 m
+  turbidity_veil: [0.035, 0.05, 0.035] # silt and plankton: greenish brown, dim at this depth
+
+vehicle:
+  start: [15.0, 6.0, 29.88, 90.0] # floating at the surface 12 m before the wall, facing it: dive ~28 m to the seabed
+                                  #   (start at depth only with care: ArduSub zeroes its depth at boot)
+camera:
+  clip_m: [0.10, 45.0]
+
+acoustics:
+  materials:
+    silt:   {Z: 1.8, lambert_db: -27.0, rms_slope: 0.15}   # muddy sand, the datasheet-like bottom of dvl.rssi_ref_dbm
+    rock:   {Z: 7.0, lambert_db: -24.0, rms_slope: 0.25}
+    wood:   {Z: 1.2, lambert_db: -28.0, rms_slope: 0.10}
+    rubber: {Z: 2.0, lambert_db: -28.0, rms_slope: 0.10}
+  roles: {floor: silt, wall: concrete, guide: steel, gate: steel, rock: rock, rubble: concrete, tire: rubber,
+          plank: wood, can: steel, rebar: steel}

@@ -171,6 +171,48 @@ Per provare SITL senza GPU c'è la fisica da sola: `python -m uw py -m vehicles.
 
 Il render costa per pixel, non per metro quadro. La vasca grande aggiunge solo 46 luci rettangolari e qualche quad, quindi è diventata la default.
 
+## Il sito con il portone (`--preset gate30`)
+
+Mare aperto invece della vasca piastrellata: `python -m uw pool --preset gate30` (con `--preset murky` o `turbid` per cambiare l'acqua). Il preset è `sim/config/pool/presets/size/gate30.yaml`; la geometria sta in `physics/site_geometry.py`, l'aspetto in `sim/site_scene.py`, la corrente del portone in `vehicles/common/gate_flow.py`.
+
+**Cosa c'è.**
+- Un'area 30 × 30 m con 30 m d'acqua. Fondale sconnesso: ondulazioni, grumi e buche, solchi di ancore, la buca di erosione davanti e dietro l'apertura, limo accumulato contro il muro. Texture sporca: fango, sabbia increspata, ghiaia, conchiglie, una pellicola d'alghe.
+- Un muro di cemento lungo x a y = 18 m, spesso 1,5 m, alto 11 m sulla soglia, con un'apertura di **8 m netti** (`site.gate.opening_m`) alta 7 m.
+- Due guide a U in acciaio da **20 cm** (`guide_thickness_m`) davanti al muro, ai lati dell'apertura; dentro scorre un cancello a sbarre (passo 40 cm, traversi ogni 1,6 m). `site.gate.open` lo alza: 0 = chiuso sulla soglia, 1 = tutto su. Sopra, il portale con l'argano e le due funi.
+- Rocce, cemento rotto ai piedi del muro, gomme, tubi, assi, lattine, ferri. Gli oggetti COCO del catalogo poggiano sul fondale (`z` è sopra il fondale locale) e il sub è davanti al cancello.
+- Incrostazioni sulle strutture (`site.fouling`): cirripedi, ciuffi di cozze, spugne, alghe filamentose che pendono e ondeggiano, limo depositato su ogni sporgenza rivolta in alto. Di più in basso (`low_bias_m`) e sull'acciaio. Solo visive: il DVL non le vede (pochi centimetri).
+- Kelp a ciuffi sul fondale; neve marina attorno al ROV; foglie, plastica, rametti, schiuma, fango che vagano per tutta l'area; un flusso di detriti vicino all'apertura.
+- Acqua verde costiera torbida: `turbidity_per_m` 0,70, una sagoma scura sparisce a circa 5 m. La luce è quella che resta a 25–30 m (un sole debole e largo, una dome verde): contano le Lumen del ROV.
+
+Il DVL vede il fondale vero (un heightfield, `site_geometry.Seabed.ray`) e tutti i solidi: muro, guide, sbarre, rocce, detriti. Fra due sbarre il fascio passa.
+
+**Non è fisica di contatto**, come nella vasca: niente collisioni, il ROV attraversa muro, cancello e rocce. Il solo limite è la scatola morbida di `pool.size`.
+
+**Partenza.** Il ROV parte a galla, 12 m prima del muro, rivolto verso di esso: ~28 m di discesa. Partire già sul fondo si può (`--set vehicle.start=[15,12,2.5,90]`), ma ArduSub azzera la profondità all'avvio e la segnerebbe 0 m lì sotto.
+
+### La corrente del portone
+
+`site.flow`: l'acqua passa dall'apertura sotto il cancello con velocità media `U(t)`; **`U > 0` esce dal portone verso −y** (il lato della partenza), `U < 0` entra. È un campo nello spazio, non uniforme: spinge il ROV nella dinamica (si somma a `current:`) e trasporta le particelle nella scena.
+
+**Il modello** (cinematico, non CFD):
+1. *In pianta, mediato sulla profondità.* Su ciascun lato del muro la velocità media della colonna è il gradiente di un flusso potenziale nel rettangolo fra il muro e i tre lati aperti: niente flusso attraverso il muro tranne nell'apertura, dove la velocità normale è `U h / D` (`h` l'altezza sotto il cancello, `D` la profondità), e `phi = 0` sui lati aperti. La soluzione è una serie di seni chiusa. È a divergenza nulla: **quello che passa dall'apertura esce (o entra) dai tre lati aperti**, di più dalle parti vicine. Un lato è sorgente, l'altro pozzo; il segno di `U` li scambia.
+2. *In verticale, uno strato di getto che si allarga.* Il trasporto di ogni colonna sta in uno strato sul fondo spesso `h + spread · r` (`r` la distanza dall'apertura), al massimo la profondità: nell'apertura l'acqua va a `U` per l'altezza del varco, lontano il profilo è uniforme. Colonna per colonna il trasporto è quello del punto 1, quindi il bilancio di massa resta.
+
+Nel varco (dentro lo spessore del muro) l'acqua va a `U` fra la soglia e il cancello; nel cemento è ferma. Limiti: niente velocità verticale, niente ricircolo o vortici; il getto si apre di lato come il flusso potenziale, più largo e morbido di un getto turbolento vero.
+
+**I parametri** (`site.flow`):
+
+| Chiave | Cosa |
+|---|---|
+| `speed_mps` | velocità media nell'apertura [m/s], + = esce verso −y |
+| `amplitude_mps`, `period_s` | un'oscillazione lenta in più (tipo marea); con `amplitude_mps` > `speed_mps` il verso si inverte per una parte del periodo |
+| `gust` | fluttuazioni turbolente (`sigma_mps`, `time_s`), lo spettro di `current.gust` |
+| `table` | `[[t_s, speed_mps], ...]` al posto di velocità e oscillazione, si ripete |
+| `ramp_s` | rampa da acqua ferma all'avvio |
+| `spread` | quanto si ispessisce lo strato del getto per metro dall'apertura |
+
+Dal vivo, col canale di controllo: `python3 sim/tools/simctl.py gate --speed -0.6 --ramp 10` (0,6 m/s **dentro** il portone, in 10 s simulati), oppure `{"op": "set_gate", ...}`. La velocità corrente nell'apertura arriva alla scena dalla memoria condivisa della fisica (`GATE_U`), così le particelle girano quando gira l'acqua. `hello` riporta lo stato del portone in `gate`.
+
 ## Oggetti COCO
 
 Otto oggetti che hanno senso sott'acqua e che un YOLO addestrato su COCO conosce. Il catalogo è `sim/config/pool/objects.yaml`: per ogni oggetto la classe COCO, le dimensioni reali, il materiale acustico e la sorgente del modello 3-D. La disposizione è `pool.objects`.

@@ -71,8 +71,17 @@ def solids(cfg: dict) -> list:
             out.append(Cylinder(f"ladder/rung_{r}", (x0 + 0.25, y0, wl - 1.4 + 0.3 * r), 0.015, 0.5, "X", "ladder"))
     for prop in get(cfg, "pool.props") or ():                   # on the floor
         out.append(_prop(prop, L, W))
+    if _site(cfg):                                              # an open-sea site: the gate, rocks, junk
+        from . import site_geometry
+        out.extend(site_geometry.solids(cfg))
     out.extend(s for _, s in placed_objects(cfg))
     return out
+
+
+def _site(cfg: dict) -> bool:
+    """A ``site`` section (``--preset gate30``): the seabed and the gate of physics/site_geometry.py replace the
+    basin's floor and walls."""
+    return isinstance(cfg.get("site"), dict)
 
 
 # ------------------------------------------------------------------------------- the COCO objects (M12 P4)
@@ -99,13 +108,17 @@ def object_catalog(cfg: dict) -> dict:
 def placed_objects(cfg: dict) -> list:
     """``pool.objects`` resolved: (placement dict with ``id``, ``name``, ``xyz`` [m] of the bottom centre and
     ``yaw_deg``, the DVL solid). ``at`` is [x, y] as fractions of L and W like the props; ``z`` the height of the
-    object's bottom above the floor (default 0: lying on it); ``yaw_deg`` about z."""
+    object's bottom above the floor, or above the seabed on a site (default 0: lying on it); ``yaw_deg`` about z."""
     from uw.config import ConfigError
     placed = get(cfg, "pool.objects") or ()
     if not placed:
         return []
     L, W, _ = (float(v) for v in get(cfg, "pool.size"))
     cat = object_catalog(cfg)
+    ground = None
+    if _site(cfg):                                              # z is above the local seabed there
+        from . import site_geometry
+        ground = site_geometry.seabed(cfg)
     out = []
     seen = set()
     for i, pl in enumerate(placed):
@@ -118,7 +131,7 @@ def placed_objects(cfg: dict) -> list:
             raise ConfigError(f"pool.objects[{i}]: the name {name!r} is used twice (give a `name`)")
         seen.add(name)
         x, y = float(pl["at"][0]) * L, float(pl["at"][1]) * W
-        z0 = float(pl.get("z", 0.0))
+        z0 = float(pl.get("z", 0.0)) + (float(ground.height(x, y)) if ground is not None else 0.0)
         yaw = float(pl.get("yaw_deg", 0.0))
         size = tuple(float(v) for v in o["size_m"])
         if o["shape"] == "sphere":
@@ -281,6 +294,11 @@ class PoolBottom:
         self.size = np.asarray(get(cfg, "pool.size"), float)
         self.water_level = float(get(cfg, "pool.water_level"))
         self.solids = solids(cfg)
+        self.seabed = None                                     # a site: the seabed instead of the floor and walls
+        if _site(cfg):
+            from . import site_geometry
+            self.seabed = site_geometry.seabed(cfg)
+        self._bounds_of = None                                 # the broad phase's boxes, for this solids list
         self.materials = {k: dict(v) for k, v in get(cfg, "acoustics.materials").items()}
         self.role_material = dict(get(cfg, "acoustics.roles"))
         roles = {"floor", "wall"} | {s.role for s in self.solids}
@@ -295,6 +313,11 @@ class PoolBottom:
         L, W, _ = self.size
         if not (0.0 <= o[0] <= L and 0.0 <= o[1] <= W and o[2] >= 0.0):
             return math.inf, None, None
+        if self.seabed is not None:                            # open sea: no walls, the seabed for a floor
+            t, n = self.seabed.ray(o, d)
+            if t == math.inf or o[2] + t * d[2] > self.water_level + 1e-6:
+                return math.inf, None, None
+            return t, n, "floor"
         best, normal, role = math.inf, None, None
         for k, lim in ((0, L), (1, W)):
             if abs(d[k]) > _EPS:
@@ -320,7 +343,8 @@ class PoolBottom:
         roles: list = [None] * n
         for i, d in enumerate(dirs):
             best, normal, role = self._shell(o, d)
-            for s in self.solids:
+            for k in self._candidates(o, d, best):
+                s = self.solids[k]
                 if isinstance(s, Box):
                     t, nn = _ray_box_yawed(o, d, s.center, s.size, s.yaw_deg)
                 elif isinstance(s, Sphere):
@@ -334,3 +358,45 @@ class PoolBottom:
             if best <= t_max:
                 t_out[i], n_out[i], roles[i] = best, normal, role
         return t_out, n_out, roles
+
+    def _candidates(self, o, d, t_best: float):
+        """Indices of the solids whose bounding box the ray enters before ``t_best``, nearest first (a slab test on
+        all of them at once)."""
+        if not len(self.solids):
+            return ()
+        if self._bounds_of is not self.solids:                 # (re)built when the list is (re)assigned
+            bounds = np.array([_aabb(s) for s in self.solids], float).reshape(-1, 2, 3)
+            self._lo, self._hi = bounds[:, 0], bounds[:, 1]
+            self._bounds_of = self.solids
+        with np.errstate(divide="ignore", invalid="ignore"):
+            inv = 1.0 / np.where(np.abs(d) < _EPS, _EPS, d)
+            a = (self._lo - o) * inv
+            b = (self._hi - o) * inv
+        t0 = np.minimum(a, b).max(axis=1)
+        t1 = np.maximum(a, b).min(axis=1)
+        hit = (t1 >= np.maximum(t0, 0.0)) & (t0 < t_best)
+        idx = np.flatnonzero(hit)
+        return idx[np.argsort(t0[idx])]
+
+
+def _aabb(s) -> tuple:
+    """Axis-aligned bounds (lo, hi) of a solid, a little padded."""
+    pad = 1e-3
+    if isinstance(s, Box):
+        c, h = np.asarray(s.center, float), np.asarray(s.size, float) / 2
+        if s.yaw_deg:
+            a = math.radians(s.yaw_deg)
+            ex = abs(math.cos(a)) * h[0] + abs(math.sin(a)) * h[1]
+            ey = abs(math.sin(a)) * h[0] + abs(math.cos(a)) * h[1]
+            h = np.array([ex, ey, h[2]])
+        return (c - h - pad).tolist(), (c + h + pad).tolist()
+    if isinstance(s, Sphere):
+        c = np.asarray(s.center, float)
+        return (c - s.radius - pad).tolist(), (c + s.radius + pad).tolist()
+    if isinstance(s, Cylinder):
+        c = np.asarray(s.center, float)
+        h = np.full(3, s.radius)
+        h[_AXES[s.axis]] = s.length / 2
+        return (c - h - pad).tolist(), (c + h + pad).tolist()
+    q = np.asarray(s.corners, float)
+    return (q.min(0) - pad).tolist(), (q.max(0) + pad).tolist()

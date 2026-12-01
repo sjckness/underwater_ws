@@ -44,6 +44,7 @@ DVL_REPORTS, DVL_LOCKED, DVL_CLIENTS = 42, 43, 44     # the emulated A50 (vehicl
 DVL_TCP_PORT, DVL_HTTP_PORT = 45, 46                  # its ports (0: no DVL)
 CTL_PORT, CTL_CLIENTS = 47, 48                        # the control channel (vehicles/common/simctl.py; 0: off)
 NUC_REPORTS, NUC_LOCKED, NUC_CLIENTS, NUC_PORT = 49, 50, 51, 52   # the emulated Nucleus1000 (vehicles/common/nucleus.py)
+GATE_U = 53                     # a site's gate flow: the velocity in the opening [m/s, + out of the gate] (0: none)
 SIZE = 64
 STARTING, RUNNING, FAILED, STOPPED = 0.0, 1.0, -1.0, 2.0
 
@@ -63,6 +64,10 @@ def make_pool_server(cfg: dict, on_step=None):
     veh = dynamics.make_vehicle(Path(WS) / str(get(cfg, "vehicle.params")), tank_size=get(cfg, "pool.size"),
                                 sand_base=0.0, water_level=wl, surface_model=bool(get(cfg, "physics.surface_model")),
                                 current=cur)
+    from . import gate_flow
+    veh.flow = gate_flow.from_config(cfg)            # a site's gate (--preset gate30): None in the pool
+    if veh.flow is not None:
+        log.info("physics: gate flow %s", veh.flow.describe())
     x, y, z, yaw = (float(v) for v in get(cfg, "vehicle.start"))
     p_ned, q_ned = frames.pose_tank_to_ned(np.array([x, y, z]), frames.quat_from_rpy_deg((0.0, 0.0, yaw)), wl)
     state = dynamics.State.rest(veh.params.n_thrusters, p_ned, q_ned)
@@ -95,6 +100,9 @@ class _Writer:
         a[WALL] = time.time()
         if self.server is not None:
             a[STALLS] = self.server.stalls
+            flow = self.server.vehicle.flow
+            if flow is not None:
+                a[GATE_U] = flow.gate_speed(state.t)[0]
         if self.device is not None:
             a[DVL_REPORTS] = self.device.count["velocity"]
             a[DVL_LOCKED] = self.device.count["locked"]
@@ -315,6 +323,10 @@ class PhysicsProcess:
 
     def pwm(self) -> np.ndarray:
         return self.snapshot()[PWM].copy()
+
+    def gate_speed(self) -> float:
+        """A site's gate flow: the velocity in the opening [m/s, + out of the gate], 0 without one."""
+        return float(self.snapshot()[GATE_U])
 
     def aux_pwm(self, servo: int) -> float:
         """The PWM of ArduSub output SERVO``servo`` (1-based, as in SERVOn_FUNCTION) in the last packet."""
