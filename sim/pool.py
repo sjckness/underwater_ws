@@ -1,6 +1,6 @@
 """`python -m uw pool [--gui]`: the M11 test pool. A BlueROV2 Heavy flown through ArduSub SITL (and BlueOS, Cockpit,
-a gamepad) in a test tank (pool.size: 50 x 25 x 5 m, or the M11 10 x 10 x 5 m with --preset pool10); the onboard camera
-goes out as a live H.264 stream. No bubbles, no sonar.
+a gamepad) in a test tank (pool.size: 50 x 25 x 5 m, or the M11 10 x 10 x 5 m with --preset pool10; or open sea with a
+submerged gate, --preset gate30); the onboard camera goes out as a live H.264 stream. No bubbles, no sonar.
 
     python -m uw pool [--gui] [--duration S] [--snapshot T]... [--no-stream] [--stats-file F] [--profile P] [--set k=v]
 
@@ -175,6 +175,8 @@ def run_views(app, cfg: dict, args) -> int:
     for pl, d, az, body, rot, tilt in view_poses(cfg, args.view_dist, args.view_az, args.view_height):
         pool_scene.set_vehicle(stage, body, rot)
         pool_scene.set_tilt(stage, tilt)
+        if info.site is not None:                    # the snow box around this view (the particles frozen at t = 0)
+            info.site.step(stage, 0.0, body)
         for _ in range(VIEW_SETTLE_RENDERS):
             app.update()
         rgb, dist = rgb_annot.get_data(), dist_annot.get_data()
@@ -285,6 +287,8 @@ def run(app, cfg: dict, args, physics, stop: dict) -> int:  # noqa: C901 - one f
             # before SITL's first packet the outputs are not ArduSub's yet: camera level, lights off
             pwm = physics.pwm() if physics.stats()["packets"] > 0 else idle_pwm
             pool_scene.set_vehicle(stage, p, rot)
+            if info.site is not None:                # the site's particles (carried by the gate's flow, at the
+                info.site.step(stage, t_loop - wall0, p, physics.gate_speed())   # physics' U) and swaying algae
             tilt = tilt_of_pwm(cfg, pwm[tilt_servo - 1] or 1500.0)
             if tilt != last_tilt:
                 pool_scene.set_tilt(stage, tilt)

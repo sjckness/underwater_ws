@@ -87,6 +87,11 @@ class SimCtl:
         gust={sigma_mps, time_s, dir_sigma_deg}. ``speed_mps=0`` (or nothing) is still water."""
         return self.call("set_current", ramp_s=ramp_s, **fields)
 
+    def set_gate(self, ramp_s: float = 0.0, **fields) -> dict:
+        """A site's gate flow, keys as config ``site.flow``: speed_mps (+ out of the gate), amplitude_mps, period_s,
+        gust={sigma_mps, time_s}, table=[[t_s, speed_mps], ...]."""
+        return self.call("set_gate", ramp_s=ramp_s, **fields)
+
     def still(self, ramp_s: float = 0.0) -> dict:
         return self.call("set_current", ramp_s=ramp_s)
 

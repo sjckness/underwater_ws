@@ -1,5 +1,6 @@
 """The M11 pool's USD stage: a tiled test tank, its free surface, the hall lights, and the BlueROV2 Heavy with its
-camera on the tilt servo and its Lumen lights.
+camera on the tilt servo and its Lumen lights. With a ``site`` section (``--preset gate30``) sim/site_scene.py builds
+an open-sea site instead of the tank and the hall.
 
 Visual only: nothing here is acoustic and nothing collides (the vehicle's bound is the dynamics' soft box, which
 for this square tank is exactly the walls). Needs pxr and numpy only, so tests build the stage in memory without
@@ -43,6 +44,8 @@ class PoolInfo:
     lamps: list
     lamp_intensity: float
     vehicle_asset: str | None            # the referenced USD, or None when the box stands in for it
+    site: object = None                  # an open-sea site (--preset gate30): its sim.site_scene.SiteFx, stepped
+                                         #   once a frame (drifting particles, swaying algae); None in the pool
 
 
 # ------------------------------------------------------------------------------------------------ textures
@@ -148,8 +151,13 @@ def build(stage: Usd.Stage, cfg: dict, texture_dir: Path = TEXTURE_DIR) -> PoolI
     UsdGeom.SetStageMetersPerUnit(stage, 1.0)
     UsdGeom.Xform.Define(stage, WORLD)
     UsdGeom.Scope.Define(stage, LOOKS)
-    _tank(stage, cfg, Path(texture_dir))
-    _hall_lights(stage, cfg)
+    site = None
+    if pool_geometry._site(cfg):                       # open sea: seabed, gate, algae, drift (sim/site_scene.py)
+        from . import site_scene
+        site = site_scene.build(stage, cfg, Path(texture_dir))
+    else:
+        _tank(stage, cfg, Path(texture_dir))
+        _hall_lights(stage, cfg)
     asset, lamps = _vehicle(stage, cfg)
     K, res, focal = camera_intrinsics(cfg)
     cam = UsdGeom.Camera.Define(stage, CAMERA)
@@ -171,7 +179,9 @@ def build(stage: Usd.Stage, cfg: dict, texture_dir: Path = TEXTURE_DIR) -> PoolI
     x, y, z, yaw = (float(v) for v in get(cfg, "vehicle.start"))
     set_vehicle(stage, (x, y, z), _rot_z(math.radians(yaw)))
     set_tilt(stage, 0.0)
-    return PoolInfo(CAMERA, CHASE, K, res, lamps, float(get(cfg, "vehicle.lights.intensity")), asset)
+    if site is not None:
+        site.step(stage, 0.0, (x, y, z))
+    return PoolInfo(CAMERA, CHASE, K, res, lamps, float(get(cfg, "vehicle.lights.intensity")), asset, site)
 
 
 def camera_intrinsics(cfg: dict):
@@ -249,13 +259,18 @@ def _tank(stage, cfg: dict, texture_dir: Path) -> None:
             label(prim.GetPrim(), objects[solid.name]["coco"])
 
     if get(cfg, "water.surface"):
-        water = _mdl_material(stage, f"{LOOKS}/water_surface", "OmniGlass.mdl", "OmniGlass",
-                              {"glass_ior": (Sdf.ValueTypeNames.Float, WATER_IOR_FROM_BELOW),
-                               "glass_color": (Sdf.ValueTypeNames.Color3f, Gf.Vec3f(1.0, 1.0, 1.0)),
-                               "thin_walled": (Sdf.ValueTypeNames.Bool, False)})
-        surf = _quad(stage, f"{POOL}/water_surface", [(0, 0, wl), (L, 0, wl), (L, W, wl), (0, W, wl)])
-        UsdGeom.PrimvarsAPI(surf).CreatePrimvar("doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
-        _bind(surf, water)
+        water_surface(stage, L, W, wl)
+
+
+def water_surface(stage, L: float, W: float, wl: float) -> None:
+    """The free surface as a dielectric plane seen from below (total internal reflection, the Snell window)."""
+    water = _mdl_material(stage, f"{LOOKS}/water_surface", "OmniGlass.mdl", "OmniGlass",
+                          {"glass_ior": (Sdf.ValueTypeNames.Float, WATER_IOR_FROM_BELOW),
+                           "glass_color": (Sdf.ValueTypeNames.Color3f, Gf.Vec3f(1.0, 1.0, 1.0)),
+                           "thin_walled": (Sdf.ValueTypeNames.Bool, False)})
+    surf = _quad(stage, f"{POOL}/water_surface", [(0, 0, wl), (L, 0, wl), (L, W, wl), (0, W, wl)])
+    UsdGeom.PrimvarsAPI(surf).CreatePrimvar("doNotCastShadows", Sdf.ValueTypeNames.Bool).Set(True)
+    _bind(surf, water)
 
 
 PROPS_DIR = Path(WS) / "assets" / "props"           # sim/tools/fetch_props.py: <id>/<id>.usd, metres, Z up, origin at the

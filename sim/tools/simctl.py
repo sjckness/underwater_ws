@@ -6,6 +6,7 @@ on 127.0.0.1, and on linus also on the docker bridge's 172.31.250.1, where the R
     python3 sim/tools/simctl.py hello
     python3 sim/tools/simctl.py current --speed 0.3 --dir 90 --ramp 3          # the water flows towards +y
     python3 sim/tools/simctl.py current --speed 0.25 --profile power --gust-sigma 0.08 --gust-dir 15
+    python3 sim/tools/simctl.py gate --speed -0.6 --ramp 10                    # gate30: 0.6 m/s INTO the gate
     python3 sim/tools/simctl.py still --ramp 2                                  # back to still water
     python3 sim/tools/simctl.py state                                           # the true state, one line of JSON
     python3 sim/tools/simctl.py stream --rate 5 --duration 10                   # a compact live line per sample
@@ -65,6 +66,13 @@ def main(argv=None) -> int:
     c.add_argument("--gust-sigma", type=float, default=0.0, help="gusts on the speed, 1 sigma [m/s]")
     c.add_argument("--gust-dir", type=float, default=0.0, help="gusts on the direction, 1 sigma [deg]")
     c.add_argument("--gust-time", type=float, default=20.0, help="gust correlation time [s]")
+    gt = sub.add_parser("gate", help="a site's gate flow (--preset gate30; keys of config site.flow)")
+    gt.add_argument("--speed", type=float, required=True, help="mean velocity in the opening [m/s]: + out of the gate")
+    gt.add_argument("--amplitude", type=float, default=0.0, help="slow swing on top [m/s]; > |speed| reverses")
+    gt.add_argument("--period", type=float, default=240.0, help="of the swing [s]")
+    gt.add_argument("--gust-sigma", type=float, default=0.0, help="fluctuations, 1 sigma [m/s]")
+    gt.add_argument("--gust-time", type=float, default=12.0, help="their correlation time [s]")
+    gt.add_argument("--ramp", type=float, default=0.0, help="blend in over this many simulated seconds")
     s = sub.add_parser("still", help="still water")
     s.add_argument("--ramp", type=float, default=0.0)
     r = sub.add_parser("reposition", help="move the vehicle horizontally (tank metres)")
@@ -94,6 +102,9 @@ def main(argv=None) -> int:
                 if a.gust_sigma or a.gust_dir:
                     fields["gust"] = {"sigma_mps": a.gust_sigma, "dir_sigma_deg": a.gust_dir, "time_s": a.gust_time}
                 out = sim.set_current(ramp_s=a.ramp, **fields)
+            elif a.cmd == "gate":
+                out = sim.set_gate(ramp_s=a.ramp, speed_mps=a.speed, amplitude_mps=a.amplitude, period_s=a.period,
+                                   gust={"sigma_mps": a.gust_sigma, "time_s": a.gust_time})
             elif a.cmd == "still":
                 out = sim.still(ramp_s=a.ramp)
             elif a.cmd == "reposition":

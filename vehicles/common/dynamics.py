@@ -466,6 +466,8 @@ class Vehicle:
         self.bound_max_penetration_m = 0.0
         self._last_bound_log_t = -1e18
         self.current = None if current is None or current.is_still else current
+        self.flow = None                    # a site's gate flow (vehicles/common/gate_flow.py): a field in space, added
+                                            #   to the uniform current; None everywhere else
         self.current_ned = np.zeros(3)      # the water velocity at the vehicle at the last step [m/s, NED]
         self._pending = None                # (current, ramp_s) from set_current, for the next step
         self._pending_lock = threading.Lock()
@@ -495,8 +497,17 @@ class Vehicle:
         log.info("current: %s%s", new.describe(), " over %.1f s" % ramp_s if ramp_s > 0.0 else "")
 
     def _current_at(self, state: State):
-        """(v_c, a_c) in earth NED at ``state``, or (None, None) in still water. A finished ramp collapses to
-        its target here, so a ramp costs nothing once it is over."""
+        """(v_c, a_c) in earth NED at ``state``, or (None, None) in still water: the uniform current plus, on a
+        site, the gate's flow at the vehicle's position."""
+        vc, ac = self._uniform_current_at(state)
+        if self.flow is None:
+            return vc, ac
+        vf, af = self.flow.velocity_accel_ned(state.t, state.position_ned, state.rot_frd_ned @ state.velocity_frd)
+        return (vf, af) if vc is None else (vc + vf, ac + af)
+
+    def _uniform_current_at(self, state: State):
+        """The uniform current's (v_c, a_c), or (None, None). A finished ramp collapses to its target here, so a
+        ramp costs nothing once it is over."""
         cur = self.current
         if cur is None:
             return None, None

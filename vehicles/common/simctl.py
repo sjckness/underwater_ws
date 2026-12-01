@@ -10,6 +10,7 @@ only (the A50's pattern, ``vehicles/common/a50.py``). Every request may carry an
     -> {"id": 1, "op": "hello"}
     <- {"id": 1, "ok": true, "result": {"proto": "uwsim/1", "sim_t": .., "pool": {..}, "current": {..}, ...}}
     -> {"op": "set_current", "speed_mps": 0.3, "direction_deg": 90, "ramp_s": 3}      (keys of config ``current:``)
+    -> {"op": "set_gate", "speed_mps": -0.5, "amplitude_mps": 0, "ramp_s": 10}   a site's gate flow (``site.flow``)
     -> {"op": "get_state"}                       the true state, see ``state()``
     -> {"op": "stream", "rate_hz": 20}           then {"type": "state", ...} lines until the client sends anything
                                                  or closes; at most ``MAX_STREAM_HZ``
@@ -76,13 +77,15 @@ class SimControl:
         op = req.get("op")
         self.count["requests"] += 1
         try:
-            fn = {"hello": self.hello, "set_current": self.set_current, "get_state": self.state,
-                  "reposition": self.reposition, "device": self.device, "stats": self.stats}.get(op)
+            fn = {"hello": self.hello, "set_current": self.set_current, "set_gate": self.set_gate,
+                  "get_state": self.state, "reposition": self.reposition, "device": self.device,
+                  "stats": self.stats}.get(op)
             if fn is None:
-                raise ValueError(f"unknown op {op!r} (hello, set_current, get_state, stream, reposition, device, "
-                                 "stats)")
+                raise ValueError(f"unknown op {op!r} (hello, set_current, set_gate, get_state, stream, reposition, "
+                                 "device, stats)")
             args = {k: v for k, v in req.items() if k not in ("id", "op")}
-            out = {"ok": True, "result": fn(**args) if op in ("set_current", "reposition", "device") else fn()}
+            with_args = op in ("set_current", "set_gate", "reposition", "device")
+            out = {"ok": True, "result": fn(**args) if with_args else fn()}
         except Exception as exc:  # noqa: BLE001 - every failure is an answer, never a dead client thread
             self.count["errors"] += 1
             out = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -99,7 +102,25 @@ class SimControl:
                          "http": getattr(d, "http_port", None)})
         return {"proto": PROTO, "sim_t": float(state.t), "rtf": self.server.rtf, "physics_port": self.server.port,
                 "pool": {"size": list(get(self.cfg, "pool.size")), "water_level": float(get(self.cfg, "pool.water_level"))},
-                "current": self._current_desc(), "devices": devs, "sitl": self.server.sitl_alive()}
+                "current": self._current_desc(), "gate": self._gate_desc(), "devices": devs,
+                "sitl": self.server.sitl_alive()}
+
+    def _gate_desc(self):
+        flow = self.server.vehicle.flow
+        return None if flow is None else flow.describe()
+
+    def set_gate(self, ramp_s: float = 0.0, **fields) -> dict:
+        """A site's gate flow (keys of config ``site.flow``: speed_mps, amplitude_mps, period_s, gust, table)."""
+        from . import gate_flow
+        flow = self.server.vehicle.flow
+        if flow is None:
+            raise ValueError("no gate flow here (only on a site with site.flow.enabled, e.g. --preset gate30)")
+        if not (0.0 <= float(ramp_s) <= 600.0):
+            raise ValueError(f"ramp_s must be in [0, 600], got {ramp_s}")
+        law = gate_flow.law_from_dict(fields, seed=int(self.cfg.get("seed", 0)))
+        flow.set_law(law, float(ramp_s))
+        state, _, _, _ = self.server.snapshot()
+        return {"queued_at_sim_t": float(state.t), "gate": law.describe(), "ramp_s": float(ramp_s)}
 
     def _current_desc(self):
         cur = self.server.vehicle.current
