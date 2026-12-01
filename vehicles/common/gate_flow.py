@@ -48,6 +48,9 @@ import numpy as np
 from . import frames
 from .current import _smoothstep, _Spectrum
 
+# numpy >= 2 calls it trapezoid; linus's host python (the HIL physics) and Isaac's have numpy 1.26, with trapz
+trapezoid = getattr(np, "trapezoid", None) or np.trapz
+
 
 class GateFlowError(ValueError):
     pass
@@ -152,7 +155,7 @@ def _plan_field(L: float, depth_y: float, xc: float, half: float, cell: float, m
     q = 0.5 * (np.tanh((xf - (xc - half)) / taper) - np.tanh((xf - (xc + half)) / taper))
     n = np.arange(1, modes + 1)
     k = n * math.pi / L
-    qn = (2.0 / L) * np.trapezoid(q[None, :] * np.sin(k[:, None] * xf[None, :]), xf, axis=1)
+    qn = (2.0 / L) * trapezoid(q[None, :] * np.sin(k[:, None] * xf[None, :]), xf, axis=1)
     e = es[None, :]
     kk = k[:, None]
     den = 1.0 + np.exp(-2 * kk * depth_y)

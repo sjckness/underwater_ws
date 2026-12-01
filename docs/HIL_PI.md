@@ -115,6 +115,21 @@ python -m uw deploy hil-pi --image                         # nuova immagine: doc
 python -m uw hil pi down      # relay e fisica spenti. Il SITL resta fermo e stampa "resending servos" ogni secondo
 ```
 
+**Mondi.** `up` fa girare la fisica nella vasca prove (`pool.yaml`). Con `--preset` gira in un altro mondo:
+
+```bash
+python -m uw hil pi down                      # il mondo si cambia solo da spento: SITL e fisica ripartono insieme
+python -m uw hil pi up --preset gate30        # il sito in mare aperto con il portone, corrente del portone compresa
+python3 sim/tools/simctl.py --addr 127.0.0.1:9031 gate --speed -0.6 --ramp 10   # la corrente dal vivo (9031 = HIL)
+```
+
+`hil_pi` resta sempre l'ultimo preset, quindi le impostazioni del collegamento vincono su quelle del mondo.
+`status` riporta il mondo in uso. Se la fisica gira già in un altro mondo, `up` si rifiuta di partire.
+
+Con `gate30` la corrente del portone raddoppia il costo di un passo: 578 µs contro 292, misurati su linus il
+2026-12-01. Sta ancora nei 2,5 ms per frame a 400 Hz. Isaac (camera, grafica) e la piscinona non sono ancora
+collegati all'HIL.
+
 Cockpit (app desktop) si collega a `http://192.168.2.2`, Foxglove a `ws://192.168.2.2:8765`. La registrazione si
 attiva con `UW_RECORD=1` nei permessi dell'estensione, oppure a mano: `ros2 run rov_bringup record` dentro
 l'estensione. I file vanno in `/usr/blueos/extensions/ros2/bags/`.

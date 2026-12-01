@@ -153,3 +153,21 @@ def test_hil_logs_never_reach_the_real_vehicles_index():
     for name in ("hil-pi", "fakepi"):
         idx = logs.index_path(targets.load(name, quiet=True))
         assert "robot" not in idx.parts, f"{name}: {idx}"
+
+
+def test_the_hil_physics_runs_a_world_with_the_link_settings_last(capsys, tmp_path, monkeypatch):
+    from uw import hil
+    monkeypatch.setattr(hil, "STATE", tmp_path)
+    hil.Physics("t", "192.168.2.1", 9002, presets=["gate30"]).start(dry=True)
+    out = capsys.readouterr().out
+    assert "--preset gate30 --preset hil_pi --set physics.bind=192.168.2.1" in out
+    hil.Physics("t", "192.168.2.1", 9002).start(dry=True)
+    assert "physics_proc --preset hil_pi --set" in capsys.readouterr().out
+    assert hil.Physics("t", "192.168.2.1", 9002).world() is None          # not running
+
+
+def test_gate30_and_hil_pi_compose():
+    from uw import config
+    cfg = config.load(config.POOL_CONFIG, presets=["gate30", "hil_pi"])
+    assert config.get(cfg, "pool.size") == [30.0, 30.0, 30.0] and config.get(cfg, "site.flow.enabled")
+    assert config.get(cfg, "physics.bind") == "192.168.2.1" and float(config.get(cfg, "physics.rtf")) == 0.0

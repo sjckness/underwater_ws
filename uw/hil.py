@@ -4,7 +4,9 @@
     uw hil pi status   [--target hil-pi|fakepi]         read-only: physics, relay, board, frame, firmware, heartbeat
     uw hil pi setup    [--target T] [--yes] [--dry-run]  once: SITL firmware (pinned 4.7.2), frame JSON, board SITL
     uw hil pi params   [--target T] [--yes] [--dry-run]  once: deploy/hil/pi/sitl.parm into SITL's eeprom, restart
-    uw hil pi up       [--target T] [--yes] [--dry-run]  physics here, relay on the Pi, SITL restarted with them
+    uw hil pi up       [--target T] [--yes] [--dry-run] [--preset gate30]
+                                                         physics here (pool, or the world of --preset), relay on the
+                                                         Pi, SITL restarted with them
     uw hil pi down     [--target T] [--yes] [--dry-run]  relay and physics off (the board stays SITL)
     uw hil pi fly      [--target T]                      sim/tools/pool_smoke.py through BlueOS: refuses unless SITL
     uw hil pi measure  [--target T] [--minutes 15]       CPU, temperature, throttling, link: output/hil_pi/<stamp>.*
@@ -59,12 +61,23 @@ def _sitl_fetch():
 
 # ------------------------------------------------------------------------------------------------ the physics
 class Physics:
-    """vehicles.common.physics_proc with the hil_pi preset, as a background process of this host."""
+    """vehicles.common.physics_proc with the hil_pi preset, as a background process of this host. ``presets`` pick
+    the world (e.g. ["gate30"]: sim/config/pool/presets/*/gate30.yaml); hil_pi goes last, so the link settings win."""
 
-    def __init__(self, name: str, bind: str, port: int, extra: list[str] = ()):
+    def __init__(self, name: str, bind: str, port: int, extra: list[str] = (), presets: list[str] = ()):
         self.dir = STATE / name
-        self.bind, self.port, self.extra = bind, int(port), list(extra)
+        self.bind, self.port, self.extra, self.presets = bind, int(port), list(extra), list(presets)
         self.pidfile, self.log, self.stats_file = self.dir / "physics.pid", self.dir / "physics.log", self.dir / "physics.json"
+        self.world_file = self.dir / "physics.world"
+
+    def world(self) -> list[str] | None:
+        """The world presets the running physics was started with ([] = the pool), None if it is not running."""
+        if self.pid() is None:
+            return None
+        try:
+            return json.loads(self.world_file.read_text())
+        except (OSError, ValueError):
+            return []
 
     def pid(self) -> int | None:
         try:
@@ -92,7 +105,8 @@ class Physics:
         return st
 
     def start(self, dry: bool = False) -> int:
-        argv = [sys.executable, "-m", "vehicles.common.physics_proc", "--preset", "hil_pi",
+        worlds = [a for p in self.presets for a in ("--preset", p)]
+        argv = [sys.executable, "-m", "vehicles.common.physics_proc", *worlds, "--preset", "hil_pi",
                 "--set", f"physics.bind={self.bind}", "--set", f"physics.port={self.port}", *self.extra,
                 "--stats-json", str(self.stats_file)]
         print(f"  physics: {shlex.join(argv)}\n    log {self.log}")
@@ -104,6 +118,7 @@ class Physics:
             p = subprocess.Popen(argv, cwd=WS, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
                                  start_new_session=True)
         self.pidfile.write_text(str(p.pid))
+        self.world_file.write_text(json.dumps(self.presets))
         for _ in range(100):                      # until it listens (or dies: a busy port, no such address)
             time.sleep(0.1)
             if p.poll() is not None:
@@ -141,7 +156,8 @@ class Pi:
         self.container = t.get("container") or blueos.extension_container(spec["docker"], spec["tag"])
         self.api = blueos.BlueOS(self.url, lambda q: confirm(q, getattr(args, "yes", False)),
                                  dry_run=getattr(args, "dry_run", False))
-        self.physics = Physics(t["name"], self.h.get("physics_bind", "192.168.2.1"), self.h.get("physics_port", 9002))
+        self.physics = Physics(t["name"], self.h.get("physics_bind", "192.168.2.1"), self.h.get("physics_port", 9002),
+                               presets=getattr(args, "preset", None) or [])
 
     # ---- read-only facts
     def sitl_args(self) -> str:
@@ -191,6 +207,7 @@ class Pi:
         f["extension"] = self.extension_running()
         f["relay"] = self.relay_stats()
         f["physics"] = self.physics.stats() if self.physics.pid() else None
+        f["world"] = self.physics.world()
         return f
 
     def require_sitl(self) -> None:
@@ -271,6 +288,9 @@ class Pi:
         fresh = self.physics.pid() is None
         if fresh:
             self.physics.start(self.args.dry_run)
+        elif self.physics.world() != self.physics.presets:
+            raise RemoteError(f"the physics runs world {self.physics.world() or ['pool']}, not "
+                              f"{self.physics.presets or ['pool']}: `uw hil pi down` first (SITL restarts with it)")
         else:
             print(f"  physics: running (pid {self.physics.pid()})")
         if not self.relay_running():
@@ -531,7 +551,8 @@ class Local:
 
     def __init__(self, args):
         self.args = args
-        self.physics = Physics("local", "127.0.0.1", self.PORT, ["--set", f"physics.control.port={self.CTL}"])
+        self.physics = Physics("local", "127.0.0.1", self.PORT, ["--set", f"physics.control.port={self.CTL}"],
+                               presets=getattr(args, "preset", None) or [])
         self.dir = STATE / "local"
         self.sitl_pid = self.dir / "sitl.pid"
 
@@ -545,6 +566,8 @@ class Local:
     def up(self) -> int:
         if self.physics.pid() is None:
             self.physics.start(self.args.dry_run)
+        elif self.physics.world() != self.physics.presets:
+            raise RemoteError(f"the physics runs world {self.physics.world() or ['pool']}: `uw hil local down` first")
         if self.sitl_running() is None:
             binary = _sitl_fetch().fetch("x86_64")
             work = self.dir / "sitl"
@@ -588,6 +611,8 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--every", type=float, default=None,
                     help="measure, bench: seconds between samples (default 10, bench 5)")
     ap.add_argument("--no-record", action="store_true", help="bench: no bag")
+    ap.add_argument("--preset", action="append", default=[], metavar="NAME",
+                    help="up: the world for the physics, e.g. gate30 (sim/config/pool/presets/*/NAME.yaml); repeatable")
     ap.add_argument("--no-pull", action="store_true", help="bench: leave the bag on the Pi")
     args = ap.parse_args(argv)
     try:

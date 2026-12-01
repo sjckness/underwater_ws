@@ -179,8 +179,8 @@ def flow(cfg):
 def test_what_goes_through_the_opening_leaves_by_the_open_sides(flow):
     for xs, es, ux, ue in (flow.front, flow.back):
         dx, de = xs[1] - xs[0], es[1] - es[0]
-        inflow = np.trapezoid(ue[0], dx=dx)
-        outflow = np.trapezoid(ue[-1], dx=dx) + np.trapezoid(-ux[:, 0], dx=de) + np.trapezoid(ux[:, -1], dx=de)
+        inflow = gate_flow.trapezoid(ue[0], dx=dx)
+        outflow = gate_flow.trapezoid(ue[-1], dx=dx) + gate_flow.trapezoid(-ux[:, 0], dx=de) + gate_flow.trapezoid(ux[:, -1], dx=de)
         assert inflow == pytest.approx(flow.g["opening"], rel=0.01)
         assert outflow == pytest.approx(inflow, rel=0.01)
 
@@ -197,7 +197,7 @@ def test_the_volume_flow_is_the_same_through_every_section_towards_the_gate(cfg,
         X, Z = np.meshgrid(x, z)
         v = flow.field_enu(np.stack([X.ravel(), np.full(X.size, y_cut), Z.ravel()], 1), 1.0)[:, 1].reshape(X.shape)
         v[Z < bed.height(x, np.full_like(x, y_cut))[None, :]] = 0.0
-        return -np.trapezoid(np.trapezoid(v, z, axis=0), x)
+        return -gate_flow.trapezoid(gate_flow.trapezoid(v, z, axis=0), x)
 
     near = flux(g["y_front"] - 0.05, g["x_left"] - 2.0, g["x_right"] + 2.0)
     assert near == pytest.approx(flow.area, rel=0.08)
