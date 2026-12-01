@@ -206,7 +206,8 @@ def test_mavros_control_is_a_target_opt_in():
 
 def test_extra_launches_are_deployed_packages():
     sim = yaml.safe_load((targets.DIR / "rov-sim.example").read_text())
-    assert deploy.extra_launches(sim) == [("station_keeper", "keeper.launch.py", "station_keeper.log")]
+    assert deploy.extra_launches(sim) == [("station_keeper", "keeper.launch.py", "station_keeper.log"),
+                                          ("cost_monitor", "cost_monitor.launch.py", "cost_monitor.log")]
     with pytest.raises(remote.RemoteError, match="deployed package"):
         deploy.extra_launches({"packages": ["rov_bringup"], "launch": ["station_keeper keeper.launch.py"]})
 

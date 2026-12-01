@@ -15,9 +15,10 @@ container: extension-itskalvikblueosros2010
 persistent_host: ~/.cache/uw_rov_sim/extensions/ros2     # = UW_ROV_SIM_ROOT/extensions/ros2 of the compose file
 persistent_container: /root/persistent_ws
 workspace: ros2_ws
-packages: [rov_bringup, link_monitor, station_keeper]
+packages: [rov_bringup, link_monitor, station_keeper, cost_monitor]
 launch:                                 # with --start, next to rov_bringup
   - station_keeper keeper.launch.py      # M12 P8, mode off
+  - cost_monitor cost_monitor.launch.py  # M12 P7: /sim/cost/** from sim/tools/costprobe.py, Foxglove on 8766
 colcon_args: [--event-handlers, console_direct-]
 
 vehicle: rov1

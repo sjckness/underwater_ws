@@ -381,6 +381,19 @@ Reused from `~/isaac_ws` (copied, not imported; that repo is the F1Tenth sim):
      and station_keeping (6 speeds x 5 directions, still water once: 104 trials, ~3.7 h). Smoke (2026-11-30): one unattended session, report
      included, 10.5 min, 8/8 trials; with one trial per cell the steady-state differences are inside the estimate's
      drift (3-18 cm per trial), the onset peak is not: the keeper ~30 cm, POSHOLD 10-18 cm. The full grid is next.
+ 10. **Cost monitor** (P7): `uw/metrics.py` (stdlib) sends `uwmetrics/1` datagrams at 1 Hz from a thread of its own
+     in `uw pool` (fps, render / water / loop ms, video; NVML on Windows) and in the physics (packets/s, step p50 /
+     p95 / max, stalls, DVL counters), each with its CPU and RSS. `sim/tools/costprobe.py` on the sim host adds every
+     `uw-*` / `extension-*` container from its cgroup v2 (`cpu.stat`, `memory.current`; names from `docker ps` every
+     10 s, no docker socket at 1 Hz), the GPU through NVML with each process's VRAM attributed to its container, the
+     host and itself; it serves an HTML table with SVG sparklines (no JS, for Cockpit's IFrame) on :9022 and `/json`,
+     and sends about ten NAMED_VALUE_FLOAT to Cockpit through mavlink2rest (they land in mavlink2rest's state, which
+     Cockpit reads). `ros/src/cost_monitor` (extension, later the Pi) turns `/json` into `/sim/cost/diagnostics` and
+     one Float32 per metric, adds its own machine (`ros_host`, also sent back to the probe) and starts a Foxglove
+     bridge on 8766. Layouts `sim/config/foxglove/{cost,pool_ops,bench}.json`. Measured with `uw pool` up: 13 components at 1 Hz, container CPU
+     within 7 % of `docker stats` over the same windows, VRAM equal to nvidia-smi (NVML v2's "used"; v1 counts the
+     driver's reservation, +30 %), probe + monitor 0.9 % of a core. Cockpit's display of the NAMED_VALUE_FLOATs and
+     the Work are not tried yet.
 - **M10 Baseline leak detector on v0.2**: the dataset exists, so the detector that justifies it comes next; it is
   also what tells us which labels and which v0.3 changes matter.
   - **Baseline**: single-frame segmentation on `mask_geom` (the geometric label, free of sidelobe leakage) from the

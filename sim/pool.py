@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import signal
 import time
 from pathlib import Path
@@ -276,6 +277,7 @@ def run(app, cfg: dict, args, physics, stop: dict) -> int:  # noqa: C901 - one f
     next_t = wall0
     last_stats = (wall0, 0, physics.stats()["packets"])
     last_tilt = last_lights = None
+    metrics = pool_metrics(count, times, stream)        # M12 P7: 1 Hz to the cost monitor, from its own thread
     try:
         while not stop["flag"]:
             if physics.error is not None:
@@ -358,7 +360,46 @@ def run(app, cfg: dict, args, physics, stop: dict) -> int:  # noqa: C901 - one f
         if args.stats_file:
             with open(args.stats_file, "w") as fh:
                 json.dump(summary, fh, indent=1, default=str)
+        metrics.close()
         if stream is not None:
             stream.close()
         timeline.stop()
     return 0 if not exit_reason.startswith("exception") else 1
+
+
+def pool_metrics(count: dict, times: dict, stream):
+    """The render loop's cost, read by uw/metrics.py's 1 Hz thread: fps over the last second, the mean of the last
+    second's render, water post-processing and loop times, the video's counters. Only reads what the loop appends
+    (copying the list tails), so it adds nothing to the loop itself. On Windows (the Work, Isaac native) also the
+    GPU through NVML, which the host probe in WSL cannot see there (not yet tried)."""
+    from uw.metrics import Emitter
+    prev = {"t": None, "frames": 0}
+    nvml = None
+    if os.name == "nt":
+        try:
+            from uw.deps import require
+            nvml = require("pynvml", "nvidia-ml-py", "12.575.51")
+            nvml.nvmlInit()
+        except Exception:                               # noqa: BLE001 - optional
+            nvml = None
+
+    def collect() -> dict:
+        now = time.perf_counter()
+        frames = count["frames"]
+        fps = (frames - prev["frames"]) / (now - prev["t"]) if prev["t"] is not None and now > prev["t"] else None
+        n = max(1, int(round(fps or 30)))
+        prev.update(t=now, frames=frames)
+        m = {"fps": fps, "frames": frames, "late": count["late"]}
+        for k, v in times.items():
+            tail = v[-n:]
+            if tail:
+                m[f"{k}_ms"] = float(np.mean(tail))
+        if stream is not None:
+            st = stream.stats()
+            m.update({f"video_{k}": v for k, v in st.items() if isinstance(v, (int, float))})
+        if nvml is not None:
+            h = nvml.nvmlDeviceGetHandleByIndex(0)
+            m["gpu_util_pct"] = nvml.nvmlDeviceGetUtilizationRates(h).gpu
+            m["vram_used_mb"] = nvml.nvmlDeviceGetMemoryInfo(h).used / 1e6
+        return m
+    return Emitter("pool", collect).start()

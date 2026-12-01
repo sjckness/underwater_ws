@@ -499,6 +499,66 @@ passaggi, mai un disarmo. La prova con il vero Cockpit e il gamepad resta da far
 - Il picco all'accensione della corrente (28 cm sulla stima, con il guadagno del joystick a 0,5) è più alto di quello
   di POSHOLD (12,6 cm): un keeper più rigido (ω 1,3) lo dimezza nel modello. Il confronto vero è del banco.
 
+## Costo computazionale (M12 P7)
+
+Quanto costa ogni pezzo dello stack, una volta al secondo, in tre posti: una pagina web, Foxglove e Cockpit.
+
+```
+ uw pool (render) ─┐ UDP 9021, uwmetrics/1, 1 Hz          ┌─> http://<host sim>:9022/      tabella + sparkline (IFrame di Cockpit)
+ fisica ───────────┤                                       ├─> http://<host sim>:9022/json  ─> cost_monitor (estensione / Pi)
+ cost_monitor ─────┘ (il costo della macchina ROS)         │        └─> /sim/cost/** in ROS ─> Foxglove ws://<macchina ROS>:8766
+                     sim/tools/costprobe.py (host sim) ────┤
+ container docker ── cgroup v2 (cpu.stat, memory.current) ─┤
+ GPU ─────────────── NVML (utilizzo, VRAM per processo) ───┘──> NAMED_VALUE_FLOAT via mavlink2rest ─> Cockpit
+```
+
+- **Chi misura.**
+  - `uw pool` e la fisica mandano i propri numeri (`uw/metrics.py`): fps, tempi di render, acqua e loop, video,
+    pacchetti/s, tempo di passo p95, stalli, report dei DVL, più CPU e RSS del processo. Li manda un thread a 1 Hz,
+    mai quello della fisica o del render.
+  - La sonda (`sim/tools/costprobe.py`, sull'host della simulazione) legge i container dai loro cgroup (nomi da
+    `docker ps` ogni 10 s), la GPU con NVML (la VRAM di ogni processo va al suo container), l'host da `/proc`, e se
+    stessa.
+  - `ros/src/cost_monitor`, nell'estensione e poi sulla Pi, aggiunge la macchina su cui gira (`ros_host`).
+- **CPU** in % di un core (100 = un core pieno), come `docker stats`.
+
+**Avvio:**
+
+```bash
+python3 sim/tools/costprobe.py --blueos http://127.0.0.1:28080       # pagina su :9022, valori a Cockpit
+python -m uw deploy rov-sim --yes --start                             # cost_monitor + Foxglove bridge su 8766
+```
+
+- **Foxglove.** *Open connection* → `ws://<macchina ROS>:8766` (su linus `ws://localhost:8766`; la 8765 dell'host è
+  già occupata). Poi *Import layout* da `sim/config/foxglove/`:
+  - `cost.json`: CPU, memoria, GPU, simulatore, diagnostica;
+  - `pool_ops.json`: errore del keeper, EKF, stato, costo;
+  - `bench.json`: stick, forze e integratore del keeper.
+- **Cockpit.** Due strade:
+  - widget *IFrame* con `http://<host sim>:9022/`;
+  - una decina di `NAMED_VALUE_FLOAT` (`cpu_host`, `gpu_util`, `vram_mb`, `fps`, `render_ms`, `phys_hz`,
+    `phys_p95`, `cpu_sitl`, `cpu_blueos`, `cpu_ros`, `ram_host`), mandati a mavlink2rest con l'header del
+    veicolo (1/98). Entrano nello stato di mavlink2rest, che è quello che Cockpit legge.
+
+**Misurato** (2026-11-30, linus: `uw pool` headless, A50, BlueOS locale, estensione rov-sim con keeper e
+cost_monitor):
+
+| Cosa | Valore |
+|---|---|
+| Componenti aggiornati a 1 Hz | 13: `pool`, `physics`, i 7 container (Isaac, SITL, BlueOS, estensione DVL, gateway, mediamtx, estensione ROS), `gpu`, `host`, `ros_host`, `costprobe` |
+| CPU dei container contro `docker stats`, stesse finestre | entro ±7 % |
+| VRAM contro `nvidia-smi` | uguale (4620 contro 4621 MB). NVML v2: "used" senza la memoria riservata dal driver; la v1 dava il 30 % in più |
+| VRAM del container di Isaac | 3,27 GB, attribuita dal PID |
+| Costo della sonda / di cost_monitor / del bridge Foxglove (in % di un core, su 60 s) | 0,53 / 0,40 / 0,15 % |
+| `uw pool` | 30 fps, render 6,9 ms, acqua 1,6 ms |
+| Fisica | 400 pacchetti/s, passo p95 0,39 ms |
+| `NAMED_VALUE_FLOAT` in mavlink2rest | presenti, circa 9 Hz complessivi (11 nomi a 1 Hz) |
+
+- **In Cockpit non è ancora provato:** non c'era un Cockpit aperto. Da verificare che i widget MAVLink di Cockpit 1.19
+  mostrino quei nomi; se no, resta il widget IFrame con la pagina.
+- **La Work non è provata.** Lì `uw pool` gira nativo su Windows: manda le metriche a `127.0.0.1:9021`, che con la
+  rete mirrored è la sonda in WSL, e la GPU la misura lui stesso (NVML), perché da WSL non si vede.
+
 ## Banco di station keeping 2 × 2 (M12 P9)
 
 Confronta i due controllori (POSHOLD di ArduSub e il keeper ROS) con i due DVL (A50 e Nucleus1000) sotto correnti di
@@ -633,6 +693,9 @@ ros/src/yolo_detector/run.sh --no-ros --source video.mp4 --video-out out.mp4   #
 | BlueOS | TCP 80, 6020, 6021; UDP 3478 + WebRTC | UI, camera manager, segnalazione e media WebRTC per Cockpit |
 | BlueOS | UDP 14550 | "GCS Server Link" di BlueOS: un QGC si collega qui |
 | macchina ROS (linus o la Pi) | UDP 14555 | MAVROS ← l'endpoint `uw-ros-mavros` di BlueOS (udpout, `pool_blueos_setup.py --mavros-endpoint`) |
+| macchina sim | UDP 9021 | metriche `uwmetrics/1` verso `costprobe.py` (da `uw pool`, dalla fisica, da `cost_monitor`) |
+| macchina sim | TCP 9022 | la pagina dei costi di `costprobe.py` (`/` per l'IFrame di Cockpit, `/json`) |
+| macchina ROS (linus o la Pi) | TCP 8766 | Foxglove bridge di `cost_monitor` (la 8765 su linus è occupata) |
 
 ## Prestazioni misurate (linus, RTX 5050 8 GB, 2026-11-25)
 

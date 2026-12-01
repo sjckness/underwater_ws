@@ -1,0 +1,137 @@
+{
+ "configById": {
+  "Plot!err": {
+   "title": "station keeper: error on the estimate [m]",
+   "paths": [
+    {
+     "value": "/rov1/keeper/error.vector.z",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "|error| [m]"
+    },
+    {
+     "value": "/rov1/keeper/error.vector.x",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "x"
+    },
+    {
+     "value": "/rov1/keeper/error.vector.y",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "y"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240
+  },
+  "Plot!pos": {
+   "title": "ArduSub's EKF (odom, ENU) [m]",
+   "paths": [
+    {
+     "value": "/rov1/mavros/local_position/odom.pose.pose.position.x",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "x"
+    },
+    {
+     "value": "/rov1/mavros/local_position/odom.pose.pose.position.y",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "y"
+    },
+    {
+     "value": "/rov1/mavros/local_position/odom.pose.pose.position.z",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "z"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240
+  },
+  "RawMessages!state": {
+   "topicPath": "/rov1/mavros/state",
+   "diffEnabled": false,
+   "expansion": "all"
+  },
+  "DiagnosticSummary!all": {
+   "topicToRender": "/diagnostics",
+   "pinnedIds": [],
+   "hardwareIdFilter": "",
+   "sortByLevel": true
+  },
+  "Plot!cpu": {
+   "title": "cost",
+   "paths": [
+    {
+     "value": "/sim/cost/host/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "sim host CPU"
+    },
+    {
+     "value": "/sim/cost/ros_host/cpu_pct.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "ROS machine CPU"
+    },
+    {
+     "value": "/sim/cost/pool/fps.data",
+     "enabled": true,
+     "timestampMethod": "receiveTime",
+     "label": "fps"
+    }
+   ],
+   "showXAxisLabels": true,
+   "showYAxisLabels": true,
+   "showLegend": true,
+   "legendDisplay": "floating",
+   "showPlotValuesInLegend": true,
+   "isSynced": true,
+   "xAxisVal": "timestamp",
+   "followingViewWidth": 120,
+   "sidebarDimension": 240
+  }
+ },
+ "globalVariables": {},
+ "userNodes": {},
+ "playbackConfig": {
+  "speed": 1
+ },
+ "layout": {
+  "first": {
+   "first": "Plot!err",
+   "second": "Plot!pos",
+   "direction": "column",
+   "splitPercentage": 50
+  },
+  "second": {
+   "first": {
+    "first": "RawMessages!state",
+    "second": "DiagnosticSummary!all",
+    "direction": "column",
+    "splitPercentage": 50
+   },
+   "second": "Plot!cpu",
+   "direction": "column",
+   "splitPercentage": 65
+  },
+  "direction": "row",
+  "splitPercentage": 60
+ }
+}
