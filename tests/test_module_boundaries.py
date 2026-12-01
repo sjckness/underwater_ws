@@ -64,3 +64,38 @@ def test_the_sonar_only_reaches_for_what_it_models():
     local = plain({n for n in imported_modules(UW / "sonar.py") if n.startswith(".")})
     assert local <= {"scattering", "water", "wat", "config", "geometry", "ConfigError", "get", "sonar_mode",
                      "sonar_rotation", "surface_materials"}, f"unexpected: {sorted(local)}"
+
+
+# ----------------------------------------------------------------- what runs on board (M12): no simulator inside
+ROOT = UW.parent
+
+
+def _onboard_packages() -> set:
+    """The ros/src packages a vehicle target deploys into the BlueOS extension (rov, and rov-sim's extras)."""
+    import yaml
+    names = set()
+    for target in ("rov.example", "rov-sim.example"):
+        names |= set(yaml.safe_load((ROOT / "deploy" / "targets" / target).read_text())["packages"])
+    return names
+
+
+@pytest.mark.parametrize("pkg", sorted(_onboard_packages()))
+def test_onboard_packages_do_not_import_the_simulator(pkg):
+    """They run in the extension on linus today and on a Raspberry Pi later (arm64, no checkout of this repo):
+    the simulator's packages are not there."""
+    bad = {}
+    for py in (ROOT / "ros" / "src" / pkg).rglob("*.py"):
+        top = {n.lstrip(".").split(".")[0] for n in imported_modules(py) if not n.startswith(".")}
+        hit = top & {"uw", "sim", "vehicles", "physics", "sysid", "robot"}
+        if hit:
+            bad[str(py.relative_to(ROOT))] = sorted(hit)
+    assert not bad, bad
+
+
+@pytest.mark.parametrize("pkg", ["uw", "vehicles/common", "physics"])
+def test_the_simulator_side_does_not_import_ros(pkg):
+    """`uw pool` and the physics stay free of ROS: the ROS side talks to them over simctl, MAVLink and RTSP.
+    (Host tools such as vehicles/tools/dvl_drift.py may: they are evaluators, not the simulator.)"""
+    bad = [str(py.relative_to(ROOT)) for py in (ROOT / pkg).rglob("*.py")
+           if {n.split(".")[0] for n in imported_modules(py)} & {"rclpy", "rosidl_runtime_py", "launch_ros"}]
+    assert not bad, bad

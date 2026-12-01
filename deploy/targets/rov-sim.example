@@ -15,11 +15,17 @@ container: extension-itskalvikblueosros2010
 persistent_host: ~/.cache/uw_rov_sim/extensions/ros2     # = UW_ROV_SIM_ROOT/extensions/ros2 of the compose file
 persistent_container: /root/persistent_ws
 workspace: ros2_ws
-packages: [rov_bringup, link_monitor]
+packages: [rov_bringup, link_monitor, station_keeper]
+launch:                                 # with --start, next to rov_bringup
+  - station_keeper keeper.launch.py      # M12 P8, mode off
 colcon_args: [--event-handlers, console_direct-]
 
 vehicle: rov1
-fcu_url: udp://:14560@                  # SITL's second output (--serial1 udpclient:127.0.0.1:14560)
+fcu_url: udp://:14555@                  # BlueOS's endpoint uw-ros-mavros, udpout 172.31.250.1:14555, created by
+                                        #   sim/tools/pool_blueos_setup.py --mavros-endpoint 172.31.250.1:14555 (M12):
+                                        #   MAVROS goes through BlueOS as on the vehicle; SITL's 14560 stays free
+mavros_control: true                    # M12: + manual_control, param, setpoint_raw for ros/src/station_keeper
+mavros_system_id: 254                   # not 1: BlueOS 1.5's router is 1/191 (rov_bringup/README.md)
 ros_domain_id: 73
 
 smoke:
@@ -29,8 +35,8 @@ smoke:
   temp_max_c: 95
   topics:
     /{vehicle}/mavros/state: 0.5
-    /{vehicle}/mavros/imu/data: 5
-    /{vehicle}/mavros/imu/static_pressure: 2
+    /{vehicle}/mavros/imu/data: 4               # through BlueOS (M12): ArduSub's serial-0 rates, 5 and 2 Hz;
+    /{vehicle}/mavros/imu/static_pressure: 1.5  #   80 % of them, so a measured 4.99 Hz is not a failure
     /{vehicle}/mavros/rc/out: 1
 
 logs:

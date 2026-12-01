@@ -1,0 +1,26 @@
+# ros/src/station_keeper: the defaults, the Heavy's (vehicles/bluerov2_heavy/vehicle.yaml; tests/test_station_keeper.py
+# checks they agree). Pass another file with params:=... for another vehicle.
+/**:
+  ros__parameters:
+    mode: "off"                 # off | neutral | hold; change it at run time with `ros2 param set`
+    odom_topic: ""              # "" = /<vehicle>/mavros/local_position/odom (ArduSub's EKF3); /<vehicle>/nav/odom for dvl_dr
+    rate_hz: 20.0               # MANUAL_CONTROL rate
+    seat_sysid: 254             # SYSID_MYGCS while the keeper drives: MAVROS's own system_id (rov_bringup control:=true)
+    release_sysid: 255          # SYSID_MYGCS given back: Cockpit
+    stale_s: 1.0                # an estimate older than this: neutral sticks
+    require_mode: ALT_HOLD
+    depth_m: -1.0               # >= 0: also a depth target (msg 86) at 1 Hz; < 0: ALT_HOLD keeps its own
+    # the controller (station_keeper/core.py)
+    mass_kg: 20.0               # rigid body + added mass, surge and sway
+    omega_n: 1.0                # rad/s
+    zeta: 0.9
+    integral_ratio: 0.5         # the integrator pole at omega_n * this
+    drag_ff: 1.0                # 0 = off
+    i_max_frac: 0.7             # |ki I| <= this * the force a full stick gives
+    js_gain: 0.5                # ArduSub's joystick gain now: JS_GAIN_DEFAULT at boot (0.5; the bench sets 1.0)
+    drag_lin: [13.7, 0.0]       # -X_u, -Y_v
+    drag_quad: [141.0, 217.0]   # -X_uu, -Y_vv
+    t_fwd_max_n: 51.5           # T200 at 16 V
+    t_rev_max_n: 40.2
+    exponent: 1.4
+    deadband_us: 25.0

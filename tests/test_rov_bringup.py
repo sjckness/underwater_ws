@@ -31,6 +31,65 @@ def test_mavros_loads_only_reading_plugins():
     assert not any("*" in a for a in allowed), "no wildcard in the allowlist: each plugin is a decision"
 
 
+#: what control:=true adds to the telemetry set, and nothing else (M12, ros/src/station_keeper)
+CONTROL_EXTRA = {"manual_control", "param", "setpoint_raw"}
+
+
+def _allowlist(name):
+    p = yaml.safe_load((PKG / "config" / name).read_text())["/**"]["ros__parameters"]
+    assert p["plugin_denylist"] == ["*"], f"{name}: deny everything, then allow back"
+    return p["plugin_allowlist"]
+
+
+def test_the_control_set_is_opt_in_and_adds_exactly_three_plugins():
+    telemetry = set(_allowlist("mavros_pluginlists.yaml"))
+    control = _allowlist("mavros_pluginlists_control.yaml")
+    assert len(control) == len(set(control)), "no plugin listed twice"
+    assert set(control) - telemetry == CONTROL_EXTRA
+    assert telemetry <= set(control), "the control set repeats the telemetry set (a later file replaces the list)"
+    still_forbidden = FORBIDDEN - CONTROL_EXTRA
+    assert {"command", "setpoint_position", "setpoint_velocity", "waypoint", "ftp"} <= still_forbidden
+    assert not set(control) & still_forbidden, sorted(set(control) & still_forbidden)
+    launch = (PKG / "launch" / "mavros.launch.py").read_text()
+    assert 'DeclareLaunchArgument("control", default_value="false"' in launch, "control is off by default"
+
+
+def _mavros_launch():
+    pytest.importorskip("launch_ros", reason="host ROS 2 Jazzy")
+    spec = importlib.util.spec_from_file_location("mavros_launch", PKG / "launch" / "mavros.launch.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_a_controlling_mavros_is_not_sysid_1():
+    """BlueOS >= 1.5's router is 1/191, MAVROS's default identity; ArduSub's GCS failsafe takes any heartbeat of the
+    SYSID_MYGCS system. Telemetry keeps MAVROS's default 1/191."""
+    m = _mavros_launch()
+    assert m.identity(False, "", "191") == (1, 191)
+    assert m.identity(True, "", "191") == (m.CONTROL_SYSID, 191) and m.CONTROL_SYSID not in (1, 255)
+    assert m.identity(True, "200", "191") == (200, 191)
+    with pytest.raises(ValueError, match="other than 1"):
+        m.identity(True, "1", "191")
+    with pytest.raises(ValueError):
+        m.identity(False, "300", "191")
+
+
+@pytest.mark.parametrize("control,plugins,sysid", [("false", "mavros_pluginlists.yaml", 1),
+                                                   ("true", "mavros_pluginlists_control.yaml", 254)])
+def test_the_launch_picks_the_plugin_set_and_the_identity(control, plugins, sysid):
+    m = _mavros_launch()
+    args = {"vehicle": "rov1", "fcu_url": "udp://:14555@", "tgt_system": "1", "control": control,
+            "system_id": "", "component_id": "191"}
+    params, got = m.settings(args)
+    assert got == plugins and (PKG / "config" / got).is_file()
+    assert params["system_id"] == sysid and params["component_id"] == 191 and params["fcu_url"] == "udp://:14555@"
+    from launch import LaunchContext
+    ctx = LaunchContext()
+    ctx.launch_configurations.update(args)
+    assert len(m._mavros(ctx)) == 1, "one MAVROS node"
+
+
 def test_the_light_profile_records_mcap_without_compression():
     prof = record.load_profile("light", PKG)
     assert prof["storage"] == "mcap"

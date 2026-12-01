@@ -1,0 +1,29 @@
+# MAVROS plugins for a ROS-side controller (M12, the station keeper): OPT-IN, `control:=true` in the launch files.
+#
+# The telemetry set of mavros_pluginlists.yaml (repeated here: a later parameter file replaces a list, it does not
+# merge it) plus exactly three plugins, each for one thing the keeper does:
+#   - manual_control: MANUAL_CONTROL (msg 69), the pilot sticks. ArduSub takes them only from SYSID_MYGCS, and they
+#                     also feed its pilot-input failsafe (FS_PILOT_INPUT): docs/ros_hil.md §4.1;
+#   - param:          SYSID_MYGCS, written to take the pilot seat and to give it back to Cockpit (255);
+#   - setpoint_raw:   SET_POSITION_TARGET_GLOBAL_INT (msg 86), which in ALT_HOLD sets the depth target and nothing else.
+# Still left out: `command` (arming, mode, reboot), `rc_io`'s override is never published, `setpoint_position|velocity|
+# accel|attitude|trajectory`, `waypoint`, `ftp`, `actuator_control`. Arming and modes stay with Cockpit and the bench.
+#
+# With this set MAVROS must not speak as sysid 1: BlueOS >= 1.5's router (mavlink-server) is 1/191, MAVROS's own
+# default identity, and ArduSub refreshes its GCS failsafe on the heartbeat of ANY component of the SYSID_MYGCS
+# system. The launch gives MAVROS system_id 254 when control:=true (rov_bringup/README.md).
+/**:
+  ros__parameters:
+    plugin_denylist: ["*"]
+    plugin_allowlist:
+      - sys_status
+      - sys_time
+      - imu
+      - global_position
+      - local_position
+      - vfr_hud
+      - rc_io
+      - altitude
+      - manual_control    # control: the sticks, 20 Hz from the keeper
+      - param             # control: SYSID_MYGCS (take / give back the pilot seat)
+      - setpoint_raw      # control: depth target in ALT_HOLD (msg 86)

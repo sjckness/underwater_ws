@@ -16,6 +16,11 @@ runs anywhere (linus, Work's Windows Python, WSL).
    heartbeat to be live in BlueOS: those settings go to the vehicle, and a restarted SITL needs the origin again.
    So it can be started together with `uw pool` (deploy/hil/windows/pool/stack.sh configure does) and does its part once the
    vehicle is up.
+4. With --mavros-endpoint HOST:PORT (M12): a MAVLink endpoint of BlueOS's own router, `udpout` to HOST:PORT, for the
+   MAVROS of the ROS 2 extension (`fcu_url udp://:PORT@`). MAVROS then goes through BlueOS as on the vehicle, and SITL's
+   second output (UDP 14560) stays free for pool_smoke.py and the bench. On linus HOST is the host's side of the
+   BlueOS bridge (172.31.250.1, where the extension listens in host network); with ROS on another machine, its IPv4.
+   The endpoint is persistent in BlueOS; one of the same name with other values is replaced.
 
 Cockpit itself is a BlueOS extension (Extensions -> Cockpit -> Install) or the desktop app; docs/pool.md.
 """
@@ -73,6 +78,37 @@ def set_manual_board(blueos: str, endpoint_port: int) -> None:
         call("POST", f"{ap}/board", manual, timeout=60.0)
         print("  board set to Manual")
     print(f"  autopilot: board Manual, MAVLink in on UDP {endpoint_port}")
+
+
+MAVROS_ENDPOINT = "uw-ros-mavros"
+
+
+def mavros_endpoint(target: str) -> dict:
+    """The BlueOS endpoint for MAVROS at ``HOST:PORT`` (the ardupilot-manager's Endpoint model, BlueOS 1.5)."""
+    host, _, port = target.rpartition(":")
+    if not host or not port.isdigit():
+        raise SystemExit(f"--mavros-endpoint wants HOST:PORT, got {target!r}")
+    return {"name": MAVROS_ENDPOINT, "owner": "uw-pool", "connection_type": "udpout", "place": host,
+            "argument": int(port), "persistent": True, "protected": False, "enabled": True,
+            "overwrite_settings": False}
+
+
+def set_mavros_endpoint(blueos: str, target: str) -> None:
+    """Create (or replace) the MAVROS endpoint in BlueOS's MAVLink router: POST/DELETE ``/endpoints/`` take a list."""
+    url = f"{blueos}/ardupilot-manager/v1.0/endpoints/"
+    want = mavros_endpoint(target)
+    keys = ("connection_type", "place", "argument", "enabled")
+    have = [e for e in call("GET", url) or [] if e.get("name") == MAVROS_ENDPOINT]
+    if have and all(have[0].get(k) == want[k] for k in keys):
+        print(f"  MAVROS endpoint: '{MAVROS_ENDPOINT}' udpout {want['place']}:{want['argument']} (already there)")
+        return
+    if have:
+        call("DELETE", url, have, timeout=30.0)
+    call("POST", url, [want], timeout=30.0)
+    if not [e for e in call("GET", url) or [] if e.get("name") == MAVROS_ENDPOINT]:
+        raise SystemExit("BlueOS did not keep the MAVROS endpoint")
+    print(f"  MAVROS endpoint: '{MAVROS_ENDPOINT}' udpout {want['place']}:{want['argument']}"
+          f"{' (replaced)' if have else ''}")
 
 
 def set_stream(blueos: str, rtsp: str) -> None:
@@ -179,6 +215,9 @@ def main(argv=None) -> int:
                                               "default: leave it alone")
     ap.add_argument("--nucleus", default="", help="Nortek's Nucleus extension instead (M12): http://172.31.250.7 on "
                                                   "linus (compose profile nucleus)")
+    ap.add_argument("--mavros-endpoint", default="",
+                    help="HOST:PORT: a udpout endpoint of BlueOS's router for MAVROS (M12), e.g. 172.31.250.1:14555 for "
+                         "the ROS 2 extension on linus; default: leave the endpoints alone")
     ap.add_argument("--origin", default="45.0703,7.6869",
                     help="EKF origin lat,lon for --dvl / --nucleus (default: the compose file's HOME_LOC, %(default)s)")
     args = ap.parse_args(argv)
@@ -187,6 +226,8 @@ def main(argv=None) -> int:
     wait_up(blueos, args.wait)
     set_manual_board(blueos, args.mavlink_port)
     set_stream(blueos, args.rtsp)
+    if args.mavros_endpoint:
+        set_mavros_endpoint(blueos, args.mavros_endpoint)
     if args.dvl or args.nucleus:
         lat, lon = (float(v) for v in args.origin.split(","))
         wait_vehicle(blueos, args.wait)

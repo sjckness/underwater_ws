@@ -336,6 +336,36 @@ Reused from `~/isaac_ws` (copied, not imported; that repo is the F1Tenth sim):
      answers its cable_guy `info.connected`) feeds ArduSub VISION_POSITION_DELTA, VISION_POSITION_ESTIMATE and
      DISTANCE_SENSOR with Nortek's EKF parameters (`nucleus.parm`: yaw from external navigation).
      `pool_smoke.py --dvl --current 0.3`: 19/19 with either DVL.
+  6. **P6 deferred** (2026-11-30): no full ROS container yet (camera, YOLO, DVL drivers in ROS). "On board" is the
+     BlueOS ROS 2 extension on linus (`rov-sim`), later a Raspberry Pi with ROS on the LAN (still all simulated): the
+     on-board packages are plain rclpy, import nothing of the simulator (a test), and take addresses as parameters.
+  7. **MAVROS through BlueOS, control opt-in** (with P8): `pool_blueos_setup.py --mavros-endpoint HOST:PORT` creates a
+     `udpout` endpoint (`uw-ros-mavros`) in BlueOS's router (ardupilot-manager `/v1.0/endpoints/`, BlueOS 1.5), MAVROS
+     reads it as `udp://:14555@`; SITL's second output (14560) stays with the smoke tests and the bench.
+     `rov_bringup ... control:=true` adds exactly `manual_control`, `param`, `setpoint_raw` to the telemetry plugin set
+     (tests pin both sets; the real ROV's target stays telemetry only). Found on the way: BlueOS 1.5's router
+     (`mavlink-server`) speaks as **1/191, MAVROS 2.10's default identity**, and ArduSub 4.5.7 refreshes its GCS
+     failsafe on the heartbeat of any component of the `SYSID_MYGCS` system: a controlling MAVROS therefore runs as
+     **sysid 254** (1 is refused). `SR0_POSITION 10` in pool.parm (EKF position to BlueOS at 10 Hz instead of 3).
+     From linus's host, the extension's nodes are reachable only with `FASTDDS_BUILTIN_TRANSPORTS=UDPv4` (same network,
+     not the same /dev/shm).
+  8. **ROS station keeper** (P8, `ros/src/station_keeper`): ArduSub in ALT_HOLD (depth and heading its own), the keeper
+     sends MANUAL_CONTROL at 20 Hz through MAVROS. `core.py` (no ROS): a world-frame PID with gains placed from the
+     model (20 kg, poles (s^2 + 2 zeta w s + w^2)(s + w/2), w = 1.0 rad/s, zeta 0.9: the plan's 0.5-0.7 left 0.5-0.7 m
+     peaks at 0.3 m/s in the closed-loop test), conditional-integration anti-windup, a drag feed-forward built on the
+     integrator's current estimate (the slope of the quadratic drag around the held point; cancelling drag at the
+     measured ground speed instead ran away in a current), and ArduSub's stick -> force chain inverted (joystick gain,
+     AP_Motors6DOF, PWM, T200 dead band and power law; `vehicles/common/mixer.py` holds the forward chain, from
+     ArduSub 4.5.7). Modes off | neutral | hold; the pilot seat by `SYSID_MYGCS` (sticks first, then 254; 255 first,
+     then stop), so FS_PILOT_INPUT stays armed; a watchdog falls back to neutral on a stale estimate (> 1 s),
+     disarm or another mode. Estimate: ArduSub's EKF3 through MAVROS (`odom_topic`, a parameter: `dvl_dr` can replace
+     it once a DVL driver publishes in ROS, P6). Closed-loop test (`core` + `dynamics` + mixer + an ALT_HOLD stand-in,
+     a 10 Hz estimate 0.15 s late): 0.3 m/s from any side, steady RMS 1-2 cm, peak 0.1-0.3 m; 0.6 m/s from the side
+     saturates and recovers. Live (`sim/tools/keeper_smoke.py`, keeper in the rov-sim extension): see docs/pool.md,
+     "Station keeper ROS". The keeper holds its estimate within 1-2 cm, also at steady state in 0.3 m/s, with either
+     DVL; the true error is dominated by the estimate's dead-reckoning drift (about 2 mm/s at rest with both DVLs:
+     the DVL model's slow bias, 1 mm/s, UNVERIFIED), which POSHOLD shares: the bench reports both. A 30 min
+     handover with a stand-in for Cockpit sending its sticks all along: 57 switches, never disarmed.
 - **M10 Baseline leak detector on v0.2**: the dataset exists, so the detector that justifies it comes next; it is
   also what tells us which labels and which v0.3 changes matter.
   - **Baseline**: single-frame segmentation on `mask_geom` (the geometric label, free of sidelobe leakage) from the

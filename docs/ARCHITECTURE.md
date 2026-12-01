@@ -103,14 +103,17 @@ stesso container della Pi, con lo stesso nome.
 curl -s http://172.31.250.2/mavlink2rest/mavlink/vehicles/1/components/1/messages/HEARTBEAT | head -c 200
 
 # 2. l'estensione ROS 2 (cartella persistente in ~/.cache/uw_rov_sim; creala prima, se no Docker la crea di root)
+#    e l'endpoint di BlueOS da cui legge MAVROS (M12: udpout verso 172.31.250.1:14555)
 mkdir -p ~/.cache/uw_rov_sim/extensions/ros2 ~/.cache/uw_rov_sim/ardupilot_logs
 docker compose -f deploy/docker/compose.rov-sim.yaml up -d
+python3 sim/tools/pool_blueos_setup.py --blueos http://127.0.0.1:28080 --rtsp rtsp://172.31.250.1:8654/rov \
+    --dvl http://172.31.250.3 --mavros-endpoint 172.31.250.1:14555
 
 # 3. qualche .BIN di SITL da "scaricare"
 docker cp uw-pool-sitl:/home/ardu/sitl/logs/00000010.BIN ~/.cache/uw_rov_sim/ardupilot_logs/
 
 # 4. le prove
-python -m uw deploy rov-sim --discover --yes --start      # disarmato? rsync, colcon build, restart, MAVROS su
+python -m uw deploy rov-sim --discover --yes --start      # disarmato? rsync, colcon build, restart, MAVROS e keeper su
 python -m uw smoke rov-sim                                # heartbeat, disarmato, frequenze, CPU
 docker exec extension-itskalvikblueosros2010 bash -c 'source /opt/ros/jazzy/setup.bash &&
   source /root/persistent_ws/ros2_ws/install/setup.bash && ROS_DOMAIN_ID=73 timeout -s INT 15 ros2 run rov_bringup record'
@@ -125,8 +128,13 @@ Differenze dal veicolo vero, da tenere presenti:
 
 - niente SSH (`transport: local`): il trasporto SSH si prova con un `rov-sim.local` che metta `transport: ssh`,
   `host: localhost` dopo `ssh-copy-id localhost`;
-- MAVROS legge la seconda uscita MAVLink di SITL (`udp://:14560@`), non il link interno di BlueOS
-  (`tcp://127.0.0.1:5777`), perché qui BlueOS sta su un bridge e quel link è sul suo loopback. La porta 14560 è anche
-  quella di `sim/tools/pool_smoke.py`: non usarli insieme;
+- MAVROS non usa il link interno di BlueOS (`tcp://127.0.0.1:5777`), perché qui BlueOS sta su un bridge e quel link
+  è sul suo loopback. Dal 2026-11-30 (M12) passa comunque da BlueOS: un endpoint `udpout` del suo router verso
+  `172.31.250.1:14555`, creato da `pool_blueos_setup.py --mavros-endpoint`, e `fcu_url: udp://:14555@`. La seconda
+  uscita di SITL (14560) resta a `pool_smoke.py`, a `keeper_smoke.py` e al banco;
+- rov-sim carica i plugin di controllo di MAVROS (`mavros_control: true`, sysid 254) e lancia anche
+  `ros/src/station_keeper` (`launch:` del target); il veicolo vero (`rov.example`) resta di sola telemetria;
+- dall'host, i nodi dell'estensione si vedono solo con `FASTDDS_BUILTIN_TRANSPORTS=UDPv4`: l'estensione condivide la
+  rete di linus ma non la sua `/dev/shm`, e Fast DDS tra due processi sullo stesso host usa la memoria condivisa;
 - CPU e temperatura sono quelle di linus, non della Pi;
 - con la fisica stub l'EKF non ha origine: `local_position/pose` e `altitude` restano vuoti.

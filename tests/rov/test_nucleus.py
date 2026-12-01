@@ -231,3 +231,26 @@ def test_nortek_s_own_parser_reads_every_packet():
     assert got[N.ID_BT]["velocityX"] == pytest.approx(0.3) and got[N.ID_BT]["status.xVelocityValid"]
     assert got[N.ID_ALTI]["altimeterDistance"] == pytest.approx(2.0)
     assert got[N.ID_INS]["positionFrameX"] == pytest.approx(1.5) and math.isclose(got[N.ID_INS]["latitude"], 45.07)
+
+
+def test_a_client_silent_after_a_command_stays_connected(device):
+    """While measuring, the sender's send timeout is also the command socket's recv timeout: a client that sends a
+    command and then nothing for more than a second must stay connected (BlueOS's extension sends UPDATEPOS twice on
+    "set current position" and then only listens; it was dropped 1 s later, and the stream to ArduSub stopped)."""
+    dev, srv = device
+    s = socket.create_connection(("127.0.0.1", dev.tcp_port), timeout=5)
+    try:
+        line, rest = _line(s)
+        s.sendall(b"nortek\r\n")
+        line, rest = _line(s, rest)
+        s.sendall(b"START\r\n")
+        _fly(dev, srv, 0.5)                              # data flows: the sender sets its timeout on the socket
+        time.sleep(0.3)
+        s.sendall(b"UPDATEPOS,LONG=7.6869,LAT=45.0703\r\n")
+        time.sleep(2.5)                                  # silence, longer than the send timeout
+        assert dev.clients == 1, "the command client was dropped"
+        s.sendall(b"STOP\r\n")
+        time.sleep(0.3)
+        assert not dev.measuring and dev.clients == 1
+    finally:
+        s.close()

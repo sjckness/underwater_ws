@@ -416,6 +416,89 @@ python3 sim/tools/pool_blueos_setup.py --blueos http://127.0.0.1:28080 --rtsp rt
 
 Una prova per DVL: il confronto vero lo farà il banco (P9), con le ripetizioni.
 
+**Corretto il 2026-11-30: i client dei DVL emulati non cadono più dopo un comando.** Il thread che manda i dati
+mette un timeout di 1 s sul socket del client, e quel timeout valeva anche per la `recv` del thread che legge i
+comandi: dopo un comando, un secondo di silenzio veniva preso per una chiusura e il client veniva staccato.
+- L'estensione di Nortek manda due `UPDATEPOS` a ogni "set current position" (`pool_blueos_setup.py --nucleus` lo fa)
+  e poi solo ascolta. Veniva staccata 1 s dopo, il flusso verso ArduSub si fermava, e l'EKF passava in "constant
+  position mode": niente posizione, niente `LOCAL_POSITION_NED`.
+- L'A50 aveva lo stesso difetto. L'estensione Water Linked, dopo l'avvio, non manda comandi, quindi non si vedeva.
+- Ora un timeout in lettura vuol dire "ancora niente" (`tests/rov/test_a50.py`, `test_nucleus.py`).
+
+## Station keeper ROS (M12 P8)
+
+Un controllore nostro che tiene il ROV fermo sul posto, in alternativa a POSHOLD di ArduSub: `ros/src/station_keeper`
+(README lì). Gira nell'estensione ROS 2 di BlueOS (`rov-sim` su linus; poi sulla Pi) accanto a MAVROS.
+- **Come comanda.** ArduSub resta in ALT_HOLD: profondità e prua le tiene lui. Il keeper manda solo gli stick
+  orizzontali (MANUAL_CONTROL a 20 Hz) attraverso MAVROS, come farebbe un pilota.
+- **Cosa misura.** La posizione stimata da ArduSub (`/rov1/mavros/local_position/odom`: EKF3 con il DVL attraverso
+  l'estensione BlueOS). Niente verità della simulazione nel controllo.
+- **Il controllore** (`core.py`, senza ROS): un PID nel piano con i guadagni dal modello (20 kg, ω 1,0 rad/s, ζ 0,9),
+  anti-windup, feed-forward della resistenza e la catena stick → forza di ArduSub invertita (guadagno del joystick,
+  mixer, banda morta e curva dei T200).
+
+**Il posto di pilota.** ArduSub prende gli stick solo dal sistema in `SYSID_MYGCS`: 255 è Cockpit, 254 è MAVROS del
+keeper (non 1: il router di BlueOS 1.5 è già 1/191, vedi `ros/src/rov_bringup/README.md`).
+- `mode neutral` o `hold`: prima gli stick neutri, poi `SYSID_MYGCS=254`. Da lì Cockpit non guida più, ma può sempre
+  disarmare.
+- `mode off`: prima `SYSID_MYGCS=255`, poi gli stick si fermano. Cockpit torna a guidare.
+- Un solo mittente conta alla volta, quindi il failsafe dell'input del pilota (`FS_PILOT_INPUT`, disarmo dopo 3 s)
+  resta acceso e prende anche un keeper che muore. Se muore con il posto preso, il ROV si disarma e Cockpit resta muto
+  finché `SYSID_MYGCS` non torna a 255 (pagina parametri di BlueOS, o il keeper rilanciato: se lo trova ancora a 254 lo
+  restituisce da solo).
+
+**Avvio** (scenario C, `uw pool` o la fisica da sola già su):
+
+```bash
+python3 sim/tools/pool_blueos_setup.py --blueos http://127.0.0.1:28080 --rtsp rtsp://172.31.250.1:8654/rov \
+    --dvl http://172.31.250.3 --mavros-endpoint 172.31.250.1:14555      # l'endpoint di BlueOS per MAVROS
+docker compose -f deploy/docker/compose.rov-sim.yaml up -d             # l'estensione ROS 2
+python -m uw deploy rov-sim --yes --start                              # MAVROS (control) + keeper, mode off
+export ROS_DOMAIN_ID=73 FASTDDS_BUILTIN_TRANSPORTS=UDPv4               # dall'host di linus verso l'estensione
+ros2 param set /rov1/station_keeper mode hold                          # in ALT_HOLD, armato
+ros2 param set /rov1/station_keeper mode off                           # restituisce il posto a Cockpit
+python3 sim/tools/keeper_smoke.py [--current 0.3 --current-dir 0] [--handover-s 1800]   # la prova completa
+```
+
+- `js_gain` del keeper deve valere quanto il guadagno del joystick di ArduSub: 0,5 all'avvio (`JS_GAIN_DEFAULT`), 1,0
+  nel banco. I tasti del gamepad che lo cambiano in ArduSub il keeper non li vede. `keeper_smoke.py` lo allinea a
+  `JS_GAIN_DEFAULT`.
+- `pool.parm` ora manda `LOCAL_POSITION_NED` a BlueOS a 10 Hz (`SR0_POSITION 10`, prima 3).
+
+**Due errori diversi.** `keeper_smoke.py` ne riporta due:
+- quello del keeper: la posizione stimata contro il punto che ha preso;
+- quello vero: la distanza reale dal punto di partenza, da simctl.
+
+La differenza è la deriva della stima, cioè della navigazione stimata del DVL. È la stessa per POSHOLD, che usa lo
+stesso EKF. Il banco (P9) le misura tutte e due per ogni prova.
+
+**Misurato** (2026-11-30, linus, fisica da sola + SITL + estensione, keeper nell'estensione rov-sim,
+`keeper_smoke.py`, vasca 50 × 25 al centro, 2 m di profondità; corrente 0,30 m/s di traverso, accesa in 3 s):
+
+| Cosa | A50 | Nucleus1000 |
+|---|---|---|
+| Acqua ferma, 30 s: errore del keeper sulla stima (RMS) | 1,2 cm | 0,9 cm |
+| Lo stesso, errore vero (RMS / max) | 2,9 / 4,4 cm | 5,2 / 8,1 cm |
+| Corrente 0,30 m/s di traverso: picco sulla stima / vero | 27,7 / 32,2 cm | 31,1 / 34,6 cm |
+| Lo stesso, a regime (ultimi 30 s su 60), RMS sulla stima | 1,3 cm | 1,0 cm |
+| Lo stesso, RMS vero | 14,2 cm | 17,9 cm |
+| Deriva della stima dalla verità, 2 minuti di hold | 22,6 cm | 21,3 cm |
+| Il posto restituito a Cockpit, ancora armato | sì | sì |
+
+Guadagno del joystick 0,5 con l'A50 (default), 1,0 con il Nucleus (SITL con `bench.parm`).
+
+**Passaggio di comando per 30 minuti** (`keeper_smoke.py --handover-s 1800`, A50): il keeper alterna hold e off ogni
+30 s, mentre un finto Cockpit (pymavlink, GCS 255/190) manda i suoi stick a 25 Hz per tutto il tempo. Risultato: 57
+passaggi, mai un disarmo. La prova con il vero Cockpit e il gamepad resta da fare.
+
+- Il keeper tiene la sua stima entro 1–2 cm, anche a regime nella corrente: l'integratore e il feed-forward fanno il
+  loro lavoro.
+- L'errore vero è dominato dalla deriva della stima, circa 2 mm/s da fermo con tutti e due i DVL (21–23 cm in 2
+  minuti), che il keeper non può vedere. È il bias lento del modello dei DVL (`bias_sigma_mps` 1 mm/s,
+  `bias_time_s` 120 s in `pool.yaml`, valori non verificati) integrato dall'EKF.
+- Il picco all'accensione della corrente (28 cm sulla stima, con il guadagno del joystick a 0,5) è più alto di quello
+  di POSHOLD (12,6 cm): un keeper più rigido (ω 1,3) lo dimezza nel modello. Il confronto vero è del banco.
+
 ## Riconoscimento con YOLO
 
 `ros/src/yolo_detector` fa girare un modello Ultralytics sulla camera di bordo, sull'host con ROS 2 Jazzy. Legge lo stesso stream H.264 che BlueOS passa a Cockpit (`rtsp://127.0.0.1:8654/rov`), quindi:
@@ -470,6 +553,7 @@ ros/src/yolo_detector/run.sh --no-ros --source video.mp4 --video-out out.mp4   #
 | BlueOS | UDP 14551 | MAVLink da SITL (master della board Manual) |
 | BlueOS | TCP 80, 6020, 6021; UDP 3478 + WebRTC | UI, camera manager, segnalazione e media WebRTC per Cockpit |
 | BlueOS | UDP 14550 | "GCS Server Link" di BlueOS: un QGC si collega qui |
+| macchina ROS (linus o la Pi) | UDP 14555 | MAVROS ← l'endpoint `uw-ros-mavros` di BlueOS (udpout, `pool_blueos_setup.py --mavros-endpoint`) |
 
 ## Prestazioni misurate (linus, RTX 5050 8 GB, 2026-11-25)
 

@@ -50,6 +50,7 @@ class Pilot:
         self.m = mavutil.mavlink_connection(url, source_system=255, source_component=190)
         self.dt = 1.0 / rate_hz
         self.last = {}
+        self.on_message = None                  # optional callable(msg) for every message of the vehicle
         self.results: list[tuple[str, bool, str]] = []
 
     # ---- plumbing
@@ -84,13 +85,18 @@ class Pilot:
                 if msg is not None and (msg.get_srcSystem(), msg.get_srcComponent()) == (self.m.target_system,
                                                                                          self.m.target_component):
                     self.last[msg.get_type()] = msg
+                    if self.on_message is not None:
+                        self.on_message(msg)
                 if time.monotonic() >= t_next:
                     break
             if time.monotonic() >= t_end:
                 return
 
     def param(self, name: str, timeout: float = 3.0):
-        """The vehicle's value of one parameter (None if it does not answer)."""
+        """The vehicle's value of one parameter (None if it does not answer). PARAM_VALUEs already queued (answers to
+        earlier requests, or broadcasts after someone else's PARAM_SET) are read away first: they may be stale."""
+        while self.m.recv_match(type="PARAM_VALUE", blocking=False) is not None:
+            pass
         self.m.mav.param_request_read_send(self.m.target_system, self.m.target_component, name.encode(), -1)
         t_end = time.monotonic() + timeout
         while time.monotonic() < t_end:
