@@ -7,15 +7,17 @@ file instead (tests, recordings).
 
 The render loop never waits on the encoder: ``push`` replaces the one pending frame, and a slow or absent consumer
 costs dropped frames (counted), not a slower simulation. If ffmpeg exits (no RTSP server yet, server restarted) it is
-restarted every ``retry_s``.
+restarted every ``retry_s``, once the server accepts connections.
 """
 from __future__ import annotations
 
 import logging
 import os
+import socket
 import subprocess
 import threading
 import time
+from urllib.parse import urlsplit
 
 import numpy as np
 
@@ -85,6 +87,17 @@ class VideoStream:
             self.counts["pushed"] += 1
             self.cond.notify()
 
+    def _server_up(self) -> bool:
+        """Asked before every ffmpeg: on Windows ffmpeg 4.2 waits forever on a closed port, without exiting."""
+        u = urlsplit(self.url)
+        if u.scheme != "rtsp":
+            return True
+        try:
+            socket.create_connection((u.hostname, u.port or 554), 2.0).close()
+            return True
+        except OSError:
+            return False
+
     def _spawn(self):
         args = ffmpeg_args(self.ffmpeg, self.url, self.width, self.height, self.fps, self.encoder, self.bitrate_kbps,
                            self.threads)
@@ -93,7 +106,7 @@ class VideoStream:
         return subprocess.Popen(args, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, bufsize=0, preexec_fn=pre)
 
     def _run(self) -> None:
-        next_try = 0.0
+        next_try, waiting = 0.0, False
         while True:
             with self.cond:
                 while self.frame is None and not self.stopping:
@@ -111,6 +124,14 @@ class VideoStream:
                 if time.monotonic() < next_try:
                     self.counts["dropped"] += 1
                     continue
+                if not self._server_up():
+                    if not waiting:
+                        log.warning("video: nobody answers at %s; trying every %.0f s", self.url, self.retry_s)
+                    waiting = True
+                    self.counts["dropped"] += 1
+                    next_try = time.monotonic() + self.retry_s
+                    continue
+                waiting = False
                 self.proc = self._spawn()
             t = time.perf_counter()
             try:

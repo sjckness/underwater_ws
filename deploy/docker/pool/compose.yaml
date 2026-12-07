@@ -84,7 +84,9 @@ services:
     network_mode: host
     restart: "no"
     environment:
-      MTX_RTSPADDRESS: ":8654"
+      # 0.0.0.0, not ":8654" (dual stack): behind its NAT (Windows 10) WSL forwards a dual-stack port to Windows' [::1] only,
+      # and Isaac publishes to 127.0.0.1
+      MTX_RTSPADDRESS: "0.0.0.0:8654"
       # TCP only: BlueOS's camera manager otherwise picks RTP over UDP (seen 2026-11-25), which needs two more
       # inbound UDP ports through the firewall; over TCP the stream is one connection to 8654.
       MTX_RTSPTRANSPORTS: "tcp"
@@ -93,7 +95,7 @@ services:
       MTX_RTMP: "no"
       MTX_HLS: "no"
       MTX_SRT: "no"
-      MTX_WEBRTCADDRESS: ":8889"
+      MTX_WEBRTCADDRESS: "0.0.0.0:8889"
       # the control API, on loopback only: is the camera publishing? (deploy/hil/windows/pool/stack.sh status)
       MTX_API: "yes"
       MTX_APIADDRESS: "127.0.0.1:9997"
