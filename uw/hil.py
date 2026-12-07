@@ -161,7 +161,7 @@ class Pi:
         # --isaac: the physics is the one inside `uw pool --preset <world> --preset hil_pi` (Isaac draws the scene and
         # streams the camera); uw hil neither starts nor stops it and reads it over its control channel (simctl)
         self.isaac = bool(getattr(args, "isaac", False))
-        self.simctl = self.h.get("simctl", "127.0.0.1:9031")
+        self.simctl = getattr(args, "simctl", None) or self.h.get("simctl", "127.0.0.1:9031")
 
     def physics_stats(self) -> dict | None:
         """The physics' link statistics: ours (the stats file), or with --isaac the pool app's over simctl."""
@@ -227,7 +227,7 @@ class Pi:
         f["extension"] = self.extension_running()
         f["relay"] = self.relay_stats()
         f["physics"] = self.physics_stats()
-        f["world"] = "isaac (uw pool)" if self.isaac else self.physics.world()
+        f["world"] = "external (uw pool, or hil.bat)" if self.isaac else self.physics.world()
         return f
 
     def require_sitl(self) -> None:
@@ -312,7 +312,7 @@ class Pi:
             if self.physics_stats() is None:
                 raise RemoteError(f"no physics answers on {self.simctl}: start Isaac first, e.g. "
                                   "`python -m uw pool --preset gate30 --preset hil_pi`")
-            print(f"  physics: Isaac's (uw pool), control channel {self.simctl}")
+            print(f"  physics: not ours (Isaac's uw pool, or hil.bat's), control channel {self.simctl}")
             fresh = True                          # it has just started: SITL restarts with it (the EKF trap)
         elif fresh:
             self.physics.start(self.args.dry_run)
@@ -353,7 +353,7 @@ class Pi:
             if not self.args.dry_run and confirm("Stop the relay?", self.args.yes):
                 self.r.sh(cmd, check=False)
         if self.isaac:
-            print("  physics: Isaac's, left alone (stop `uw pool` with Ctrl-C)")
+            print("  physics: not ours, left alone (Ctrl-C in `uw pool` or hil.bat stops it)")
         else:
             self.physics.stop(self.args.dry_run)
         print("  (SITL now waits for its physics and prints 'resending servos' every second: harmless)")
@@ -364,7 +364,7 @@ class Pi:
         here. It ARMS: only ever against the SITL board."""
         self.require_sitl()
         url = self.h.get("mavlink_url") or f"udpout:{self.t['host']}:14660"
-        argv = [sys.executable, str(WS / "sim" / "tools" / "pool_smoke.py"), "--url", url, "--simctl", "127.0.0.1:9031"]
+        argv = [sys.executable, str(WS / "sim" / "tools" / "pool_smoke.py"), "--url", url, "--simctl", self.simctl]
         print(f"uw hil pi fly: {shlex.join(argv)}")
         return subprocess.run(argv, cwd=WS).returncode
 
@@ -574,6 +574,13 @@ def _fmt(v, spec: str) -> str:
 
 
 # ------------------------------------------------------------------------------------------------ linus only
+def sitl_argv(argv: list[str]) -> list[str]:
+    """``argv`` under a shell that stays as its parent: ArduSub's SITL exits as soon as the process that started it is
+    gone (seen with 4.7.2, 2026-12-07), and `uw hil local up` returns right after the start. The ``; exit`` keeps the
+    shell from replacing itself with SITL."""
+    return ["sh", "-c", '"$@"; exit $?', "sh", *argv]
+
+
 class Local:
     """SITL x86 4.7.2 and the physics on linus, no Pi: the protocol and the vehicle, for development. Ports out of
     the pool's way and the Pi's: the physics on 127.0.0.1:9012 with its control channel on 9032, SITL instance 3
@@ -608,7 +615,7 @@ class Local:
             if not self.args.dry_run:
                 work.mkdir(parents=True, exist_ok=True)
                 with open(work / "sitl.log", "ab") as log:
-                    p = subprocess.Popen(argv, cwd=work, stdout=log, stderr=subprocess.STDOUT,
+                    p = subprocess.Popen(sitl_argv(argv), cwd=work, stdout=log, stderr=subprocess.STDOUT,
                                          stdin=subprocess.DEVNULL, start_new_session=True)
                 self.sitl_pid.write_text(str(p.pid))
         print("uw hil local up: MAVLink on udpin:0.0.0.0:14570; fly with\n"
@@ -620,7 +627,7 @@ class Local:
         if pid:
             print(f"  sitl: stop pid {pid}")
             if not self.args.dry_run:
-                os.kill(pid, signal.SIGTERM)
+                os.killpg(pid, signal.SIGTERM)        # the shell and SITL: its own session, so pid = process group
                 self.sitl_pid.unlink(missing_ok=True)
         self.physics.stop(self.args.dry_run)
         return 0
@@ -642,9 +649,12 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--every", type=float, default=None,
                     help="measure, bench: seconds between samples (default 10, bench 5)")
     ap.add_argument("--no-record", action="store_true", help="bench: no bag")
-    ap.add_argument("--isaac", action="store_true",
-                    help="pi up/down/status/bench: the physics is Isaac's (`uw pool --preset WORLD --preset hil_pi`): "
+    ap.add_argument("--isaac", "--external-physics", action="store_true",
+                    help="pi up/down/status/bench: the physics is Isaac's (`uw pool --preset WORLD --preset hil_pi`), or "
+                         "the Windows one of hil.bat (deploy/hil/windows/hil_up.py): "
                          "not started or stopped here, read over its control channel (hil.simctl, 127.0.0.1:9031)")
+    ap.add_argument("--simctl", default=None, metavar="HOST:PORT",
+                    help="the physics' control channel, over hil.simctl (hil.bat on Windows 10: not on this loopback)")
     ap.add_argument("--preset", action="append", default=[], metavar="NAME",
                     help="up: the world for the physics, e.g. gate30 (sim/config/pool/presets/*/NAME.yaml); repeatable")
     ap.add_argument("--no-pull", action="store_true", help="bench: leave the bag on the Pi")

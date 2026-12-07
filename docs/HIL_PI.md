@@ -187,6 +187,25 @@ un veicolo vero si accende in superficie, e un riavvio in profondità farebbe ta
 - **L'estensione `uw.rov`:** non fa niente al veicolo, perché il relay parte solo con `uw hil pi up`. Si toglie dalla
   pagina Extensions di BlueOS.
 
+## Da Windows
+
+Da un PC Windows con `install.bat` già fatto ([deploy/hil/windows/pool/README.md](../deploy/hil/windows/pool/README.md), §0) e la Pi sul cavo:
+
+```bat
+hil.bat setup      :: una volta: indirizzo 192.168.2.1 sulla scheda che scegli, firewall, chiave SSH (password della Pi)
+hil.bat check      :: cosa manca
+hil.bat            :: fisica qui, relay sulla Pi, riavvio dell'autopilota. Ctrl+C ferma tutto. Con --preset gate30: un altro mondo
+hil.bat fly        :: da una seconda finestra: il volo automatico. ARMA il veicolo simulato
+hil.bat status     :: e smoke, measure, params, ... come `uw hil pi`
+```
+
+- **La fisica è un processo di Windows**, quindi i pacchetti della Pi arrivano al suo indirizzo e passano dal suo firewall: la regola `uw-hil-json` apre UDP 9002 solo a 192.168.2.2.
+- **Il resto è `uw hil pi ... --external-physics` dentro WSL**, con la sua chiave SSH. Legge la fisica dal canale di controllo (porta 9031), come con Isaac: su 127.0.0.1 con Windows 11, sull'indirizzo di Windows nella rete di WSL con Windows 10.
+- **Una Pi nuova** si prepara con `hil.bat pi-setup` e `hil.bat params`, oppure da linus. L'immagine dell'estensione si costruisce e si installa solo da linus (`uw deploy hil-pi --image`).
+- **Un solo PC alla volta:** linus e Windows usano entrambi 192.168.2.1.
+
+Provato il 2026-12-07 sulla Pi finta, con la fisica nel Python di Windows sotto Wine: 400 Hz, 0 reinvii, `fly` 13/13, anche con il canale di controllo fuori dal loopback come su Windows 10. Con la Pi vera da un Windows vero non ancora.
+
 ## Pi finta su linus
 
 È la stessa procedura senza la Pi: un container docker-in-docker (`uw-hilpi-fakepi`, 172.31.251.2 sul bridge

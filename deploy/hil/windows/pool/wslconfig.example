@@ -10,6 +10,11 @@ firewall=true
 # BlueOS and mediamtx run as long-lived containers: keep the VM up while they do
 vmIdleTimeout=-1
 
+[general]
+# ... and the distribution too: systemd services and containers do not count as activity, so WSL would stop it after
+# 15 s without a wsl.exe attached, BlueOS included
+instanceIdleTimeout=-1
+
 [experimental]
 # lets Windows and WSL also reach each other through the host's own IP addresses, not only 127.0.0.1
 hostAddressLoopback=true

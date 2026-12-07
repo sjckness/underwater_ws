@@ -171,3 +171,39 @@ def test_gate30_and_hil_pi_compose():
     cfg = config.load(config.POOL_CONFIG, presets=["gate30", "hil_pi"])
     assert config.get(cfg, "pool.size") == [30.0, 30.0, 30.0] and config.get(cfg, "site.flow.enabled")
     assert config.get(cfg, "physics.bind") == "192.168.2.1" and float(config.get(cfg, "physics.rtf")) == 0.0
+
+
+def test_sitl_keeps_a_parent_after_uw_hil_returns(tmp_path):
+    """ArduSub's SITL exits when the process that started it is gone: the shell of sitl_argv must stay, and its arguments
+    must arrive as given. A stand-in for SITL writes its parent's pid and waits."""
+    import os
+    import signal
+    import subprocess
+    import time
+
+    from uw.hil import sitl_argv
+    out = tmp_path / "ppid"
+    fake = [sys.executable, "-c", "import os,sys,time; open(sys.argv[1],'w').write(f'{os.getppid()} {sys.argv[2]}'); "
+            "time.sleep(60)", str(out), "JSON:127.0.0.1 with spaces"]
+    code = ("import subprocess,sys; sys.path.insert(0, %r); from uw.hil import sitl_argv; "
+            "print(subprocess.Popen(sitl_argv(%r), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid)" % (str(ROOT), fake))
+    pid = int(subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True).stdout)
+    try:
+        for _ in range(50):
+            if out.is_file() and out.read_text():
+                break
+            time.sleep(0.1)
+        parent, arg = out.read_text().split(" ", 1)
+        assert int(parent) == pid and arg == "JSON:127.0.0.1 with spaces"
+        os.kill(pid, 0)                                # still there, although the process that started it returned
+    finally:
+        os.killpg(pid, signal.SIGKILL)
+    assert sitl_argv(["x"])[-1] == "x"
+
+
+def test_the_physics_can_be_someone_elses(capsys):
+    """hil.bat starts the physics on Windows: `--external-physics` is `--isaac` by another name."""
+    from uw import hil
+    with pytest.raises(SystemExit):
+        hil.main(["pi", "up", "--help"])
+    assert "--external-physics" in capsys.readouterr().out

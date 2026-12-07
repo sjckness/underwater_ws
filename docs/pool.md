@@ -79,6 +79,7 @@ Isaac e la fisica nativi su Windows; SITL, mediamtx, BlueOS e l'estensione DVL i
 ```bat
 pool.bat                  :: dalla radice del repo: controlli, installazione la prima volta, modelli, Cockpit, poi la vasca
 pool.bat --gui            :: con la finestra di Isaac;  pool.bat --check dice solo cosa manca
+pool.bat --test           :: senza Isaac ne' GPU: tutto su e volo automatico;  install.bat prepara un PC nuovo
 ```
 
 `pool.bat` (M12) fa da solo l'installazione della guida (WSL, Docker, modelli 3-D, Cockpit) e poi chiama `deploy\hil\windows\pool\run_pool.bat`. Quello si può usare anche da solo e fa tutto lui:
@@ -87,7 +88,7 @@ pool.bat --gui            :: con la finestra di Isaac;  pool.bat --check dice so
 - configura BlueOS e il DVL in background, appena il veicolo c'è;
 - lancia Isaac con il profilo `workstation` (30 fps, riflessi accesi).
 
-Con la rete mirrored di WSL, il `127.0.0.1` di WSL è quello di Windows:
+Con la rete mirrored di WSL (Windows 11), il `127.0.0.1` di WSL è quello di Windows. Su Windows 10 non c'è, e `pool.bat` usa gli indirizzi della rete NAT (guida, "Windows 10 e 11"):
 - SITL raggiunge la fisica su 9002;
 - l'estensione DVL raggiunge l'A50 emulato su 16171 e 8061, che sulla Work ascolta solo su loopback;
 - Isaac pubblica su mediamtx su 8654.
@@ -335,7 +336,7 @@ La corrente vale anche per la fisica da sola (`python -m uw py -m vehicles.commo
 
 Il processo della fisica (`uw pool`, oppure `vehicles.common.physics_proc` da solo) ascolta su **TCP 9020**. Il protocollo è `uwsim/1`: JSON una riga per richiesta, solo stdlib (`vehicles/common/simctl.py`, client `vehicles/common/simctl_client.py`).
 - **Su linus** ascolta su `127.0.0.1` e sul bridge docker `172.31.250.1`, da dove lo raggiunge il container ROS.
-- **Sulla Work** ascolta solo sul loopback, che WSL vede in modalità mirrored.
+- **Sulla Work** ascolta solo sul loopback, che WSL vede in modalità mirrored; su Windows 10 anche sull'indirizzo di Windows nella rete NAT di WSL.
 
 ```bash
 python3 sim/tools/simctl.py hello                                   # versione, vasca, corrente, dispositivi, SITL vivo?

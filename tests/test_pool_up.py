@@ -75,3 +75,80 @@ def test_it_refuses_to_run_off_windows(monkeypatch):
     monkeypatch.setattr(pu.os, "name", "posix")
     with pytest.raises(SystemExit, match="Work machine"):
         pu.main(["--check"])
+
+
+def test_without_isaac_the_options_of_uw_pool_are_refused():
+    assert pu.no_isaac_args(["--gui", "--preset", "strong", "--view=chase"]) == ["--gui", "--view=chase"]
+    assert pu.no_isaac_args(["--preset", "strong", "--set", "physics.rtf=1.0"]) == []
+
+
+def test_status_ignores_only_the_camera():
+    text = ("  [ok]   BlueOS (WSL, port 80)\n  [FAIL] camera publishing (mediamtx)   curl: (22) 404\n"
+            "  [FAIL] DVL gateway (bridge .3)   curl: (7) refused\n")
+    assert len(pu.status_failures(text)) == 1 and "DVL gateway" in pu.status_failures(text)[0]
+    assert pu.status_failures(text.replace("[FAIL] DVL", "[ok] DVL")) == []
+
+
+def test_scripts_go_to_wsl_as_plain_words(monkeypatch):
+    """wsl.exe hands what follows `--` to a shell: nothing there may need quoting."""
+    seen = []
+    monkeypatch.setattr(pu, "run", lambda cmd, **kw: seen.append(cmd) or type(
+        "P", (), {"stdout": b"DOCKER_OK\nMODE=mirrored\nHOST=127.0.0.1\nGUEST=192.168.1.5/24\n"})())
+    assert pu.docker_ready() == (True, pu.Net("mirrored", "127.0.0.1", "192.168.1.5/24"))
+    words = seen[0][seen[0].index("--") + 1:]
+    assert words[0] == "bash" and not any(c in w for w in words for c in "$'\"` ;|&()")
+
+
+def test_the_example_keeps_the_distribution_running():
+    example = (pu.HERE / "wslconfig.example").read_text()
+    text, added = pu.merge_wslconfig("[wsl2]\nnetworkingMode=mirrored\n", example)
+    assert "general.instanceIdleTimeout" in added and "[general]\ninstanceIdleTimeout=-1" in text
+
+
+def test_the_bat_files_have_crlf_and_no_accents():
+    """cmd.exe misreads labels in LF files, and the console's code page is not UTF-8."""
+    for f in ("pool.bat", "hil.bat", "install.bat", "deploy/hil/windows/pool/run_pool.bat"):
+        raw = (ROOT / f).read_bytes()
+        assert raw.count(b"\n") == raw.count(b"\r\n") > 5, f
+        raw.decode("ascii")
+    (ROOT / "deploy/hil/windows/install.ps1").read_bytes().decode("ascii")      # 5.1 reads a BOM-less file as ANSI
+
+
+def test_install_bat_and_the_launchers_agree_on_the_environment():
+    ps1 = (ROOT / "deploy/hil/windows/install.ps1").read_text()
+    assert "Join-Path $env:LOCALAPPDATA 'uw'" in ps1 and "Join-Path $UwHome 'env'" in ps1
+    for f in ("pool.bat", "hil.bat"):
+        assert r"%LOCALAPPDATA%\uw\env\Scripts\python.exe" in (ROOT / f).read_text()
+
+
+def test_windows_10_gets_the_nat_wslconfig():
+    assert pu.wslconfig_example(19045, None) == "wslconfig.win10.example"
+    assert pu.wslconfig_example(22621, None) == pu.wslconfig_example(26100, "[wsl2]\nnetworkingMode=Mirrored\n") == "wslconfig.example"
+    assert pu.wslconfig_example(26100, "[wsl2]\nnetworkingMode=nat\n") == "wslconfig.win10.example", "the user's choice stays"
+    assert "mirrored" not in pu.merge_wslconfig(None, (pu.HERE / "wslconfig.win10.example").read_text())[0].split("[wsl2]")[1]
+
+
+def test_the_physics_listens_where_wsl_finds_it():
+    from uw import config
+    assert pu.Net("mirrored", "127.0.0.1").args() == [] and pu.Net("mirrored", "127.0.0.1").problem() is None
+    net = pu.parse_net("NO_DOCKER\r\nMODE=nat\r\nHOST=172.30.96.1\r\nGUEST=172.30.98.229/20\r\n")
+    assert net == pu.Net("nat", "172.30.96.1", "172.30.98.229/20") and net.problem() is None
+    sets = [a for a in net.args() if a != "--set"]
+    cfg = config.load(config.POOL_CONFIG, overrides=sets, profile="workstation")
+    assert config.get(cfg, "physics.bind") == config.get(cfg, "dvl.device.bind") == "172.30.96.1"
+    assert config.get(cfg, "physics.control.bind") == ["127.0.0.1", "172.30.96.1"]
+    assert not any("physics.bind" in a for a in net.args(control_only=True)), "the HIL's packets come from the Pi's cable"
+
+
+def test_networks_the_pool_cannot_use():
+    assert "consomme" in pu.Net("consomme", "", "").problem()[0]
+    assert "restart Windows" in pu.Net("nat", "172.31.240.1", "172.31.250.7/20").problem()[1]
+    assert "no network" in pu.Net("nat", "", "").problem()[0]
+
+
+def test_the_firewall_opens_the_ports_of_the_config():
+    from uw import config
+    cfg = config.load(config.POOL_CONFIG, profile="workstation")
+    tcp = {int(p) for p in pu.FIREWALL["uw-pool-wsl-tcp"][1].split(",")}
+    assert pu.FIREWALL["uw-pool-wsl-udp"][1] == str(config.get(cfg, "physics.port"))
+    assert {config.get(cfg, "physics.control.port"), 9031, 8061, 16171} == tcp

@@ -37,7 +37,8 @@ fi
 sudo systemctl enable --now docker
 # sim/tools/pool_blueos_setup.py is stdlib only; sim/tools/pool_smoke.py imports uw (numpy, yaml) and installs pymavlink
 # with pip --target into ~/.cache/uw_pydeps on first use (uw/deps.py)
-sudo apt-get install -y python3-pip python3-numpy python3-yaml curl
+# openssh-client, iputils-ping: `uw hil pi` (hil.bat) reaches the bench Pi from here
+sudo apt-get install -y python3-pip python3-numpy python3-yaml curl openssh-client iputils-ping
 if ! id -nG "$USER" | grep -qw docker; then
     sudo usermod -aG docker "$USER"
     echo "[setup] added $USER to the docker group: close and reopen the distro"
@@ -50,7 +51,10 @@ mkdir -p ~/.config/uw_blueos/{config,etc,bin,extensions,userdata,logs}
 # 4. the checks that matter for scenario B
 mode=$(wslinfo --networking-mode 2>/dev/null || echo "unknown (wslinfo missing)")
 echo "[setup] networking mode: $mode"
-[ "$mode" = mirrored ] || echo "[setup] WARNING: not mirrored: copy deploy/hil/windows/pool/wslconfig.example to %UserProfile%\.wslconfig, wsl --shutdown"
+case "$mode" in
+    mirrored | nat | unknown*) ;;      # nat: Windows 10 (stack.sh finds Windows' address by itself)
+    *) echo "[setup] WARNING: neither mirrored nor nat: see deploy/hil/windows/pool/README.md, 'Windows 10 e 11'" ;;
+esac
 # Ports the WSL side opens (BlueOS's main ones, mediamtx, the DVL extension). In mirrored mode a port Windows
 # already holds cannot be had here either, and `ss` only sees Linux: ask Windows too. Meant for before
 # `stack.sh up`: with the stack running, its own ports may show up on the Windows side as well.

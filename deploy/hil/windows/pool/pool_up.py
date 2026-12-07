@@ -5,17 +5,28 @@
     pool.bat --check            only report what is ready and what is not; change nothing
     pool.bat --no-props         do not fetch the COCO objects' models (the pool draws boxes in their place)
     pool.bat --no-cockpit       do not open Cockpit
+    pool.bat --no-isaac         the physics process alone instead of Isaac (no GPU, no camera); pool.bat adds it by
+                                itself on a PC without an Isaac environment
+    pool.bat --test             --no-isaac, then BlueOS and the DVL configured, `stack.sh status` and the automatic
+                                flight (`stack.sh smoke --dvl`): report in output/pool/test, exit code 0 only if it passed
+    pool.bat --setup            the setup and the images, without starting anything (install.bat calls this)
 
 What it does, each step only when needed, so that the second run goes straight to the pool:
  1. the repo: the files WSL reads must have LF line endings (fixed by re-checkout when `git status` is clean);
- 2. WSL: version 2 with mirrored networking (%UserProfile%\\.wslconfig gets the keys of wslconfig.example that it lacks,
-    then `wsl --shutdown`); the distribution UW_WSL_DISTRO (Ubuntu-24.04), installed if missing (it asks for a user);
+ 2. WSL: version 2, with mirrored networking on Windows 11 22H2 and later, behind its NAT on Windows 10 (below, "Two
+    networks"); %UserProfile%\\.wslconfig gets the keys of wslconfig.example or wslconfig.win10.example that it lacks,
+    then `wsl --shutdown`); the distribution UW_WSL_DISTRO (Ubuntu-24.04), installed if missing, with a user of its
+    own and no questions (provision_wsl.sh; a distribution that was there keeps its user and its sudo password);
  3. inside it, Docker Engine and systemd: setup_blueos_wsl.sh, restarting the distribution when that script asks for it
-    (systemd just enabled, the docker group just joined). sudo asks for the WSL password the first time;
+    (systemd just enabled, the docker group just joined);
  4. the Windows ports the stack and Isaac need (BlueOS's 80 and 8000 first);
  5. the 3-D models: the ROV (vehicles/bluerov2_heavy/fetch_bluerov2.py) and the COCO objects (sim/tools/fetch_props.py);
  6. Cockpit: the desktop app if installed (UW_COCKPIT, or the usual install folders), else BlueOS in the browser;
  7. run_pool.bat: the WSL stack up, a fresh SITL, BlueOS and the DVL configured in the background, Isaac.
+
+Two networks. Mirrored: Windows and WSL share 127.0.0.1 and everything listens there. NAT: they do not, so the physics,
+the emulated A50 and the control channel listen on Windows' side of WSL's virtual network, with a firewall rule for it
+(asked once), and stack.sh sends SITL and the DVL extension there. The address is read from WSL at every start.
 
 Windows only for the actions; the decisions are plain functions (tests/test_pool_up.py runs them on linus).
 Standard library only: it runs before anything else is known to be installed.
@@ -23,6 +34,8 @@ Standard library only: it runs before anything else is known to be installed.
 from __future__ import annotations
 
 import argparse
+import base64
+import ipaddress
 import os
 import re
 import shutil
@@ -31,11 +44,16 @@ import subprocess
 import sys
 import time
 from pathlib import Path
+from typing import NamedTuple
 
 REPO = Path(__file__).resolve().parents[4]
 HERE = Path(__file__).resolve().parent
 DISTRO = os.environ.get("UW_WSL_DISTRO", "Ubuntu-24.04")
 WSLCONFIG = Path(os.environ.get("USERPROFILE", str(Path.home()))) / ".wslconfig"
+MIRRORED_BUILD = 22621                           # Windows 11 22H2: the first with WSL's mirrored networking
+DOCKER_NET = ipaddress.ip_network("172.31.250.0/24")       # compose.yaml's bridge; WSL's NAT picks its own 172.x range
+# NAT only: who may come in from WSL. The sockets listen on WSL's virtual adapter alone, never on the LAN's
+FIREWALL = {"uw-pool-wsl-udp": ("UDP", "9002"), "uw-pool-wsl-tcp": ("TCP", "8061,16171,9020,9031")}
 # What the WSL side reads from this checkout (CRLF there breaks bash and the SITL entrypoint)
 LF_PATHS = ("deploy/docker", "deploy/hil/windows/pool")
 # Windows ports: BlueOS in WSL's host network (mirrored) and the Isaac side
@@ -122,6 +140,61 @@ def networking_mode(wslconfig: str) -> str | None:
     return None
 
 
+class Net(NamedTuple):
+    """How Windows and WSL reach each other: ``stack.sh ready``."""
+    mode: str                                    # mirrored | nat | what else wslinfo says
+    host: str                                    # Windows as seen from WSL: 127.0.0.1 when mirrored
+    guest: str = ""                              # WSL's own address/prefix
+
+    @property
+    def nat(self) -> bool:
+        return self.mode == "nat"
+
+    def problem(self) -> tuple[str, str] | None:
+        """(what, how to fix it), or None when the pool can run on this network."""
+        if self.mode not in ("mirrored", "nat"):
+            return (f"WSL networking is {self.mode or 'unknown'}",
+                    "the pool needs mirrored (Windows 11 22H2 or later) or nat: networkingMode in "
+                    f"{WSLCONFIG}, then `wsl --shutdown`")
+        if self.nat:
+            try:
+                ipaddress.IPv4Address(self.host)
+                wsl_net = ipaddress.ip_interface(self.guest).network
+            except ValueError:
+                return f"WSL has no network (Windows {self.host or '?'}, WSL {self.guest or '?'})", "`wsl --shutdown`, then again"
+            if wsl_net.overlaps(DOCKER_NET):
+                return (f"WSL picked the network {wsl_net}, which contains the one of the pool's containers ({DOCKER_NET})",
+                        "restart Windows: WSL picks another one")
+        return None
+
+    def args(self, control_only: bool = False) -> list[str]:
+        """The physics' options for this network. ``control_only``: the HIL, whose packets come from the Pi's cable."""
+        if not self.nat:
+            return []
+        control = ["--set", f"physics.control.bind=[127.0.0.1,{self.host}]"]
+        if control_only:
+            return control
+        return ["--set", f"physics.bind={self.host}", "--set", f"dvl.device.bind={self.host}", *control]
+
+
+def parse_net(ready: str) -> Net:
+    kv = dict(ln.strip().split("=", 1) for ln in ready.splitlines() if "=" in ln)
+    return Net(kv.get("MODE", "").lower(), kv.get("HOST", ""), kv.get("GUEST", ""))
+
+
+def wslconfig_example(build: int, current: str | None) -> str:
+    """The file name of the example for this Windows; a networkingMode=nat the user chose on Windows 11 stays."""
+    mode = networking_mode(current or "")
+    if build >= MIRRORED_BUILD and (mode is None or mode.lower() == "mirrored"):
+        return "wslconfig.example"
+    return "wslconfig.win10.example"
+
+
+def encoded(script: str) -> str:
+    """For powershell -EncodedCommand: no quoting between Python, the outer PowerShell and the elevated one."""
+    return base64.b64encode(script.encode("utf-16-le")).decode()
+
+
 def crlf_files(ls_files_eol: str) -> list[str]:
     """``git ls-files --eol``: the files checked out with CRLF although git keeps them LF."""
     out = []
@@ -133,20 +206,25 @@ def crlf_files(ls_files_eol: str) -> list[str]:
     return out
 
 
-def listening_ports(netstat: str) -> dict[int, str]:
-    """``netstat -ano``: local port -> PID, for listening TCP sockets and bound UDP ones on any or loopback."""
+def listening_ports(netstat: str, also: str = "127.0.0.1") -> dict[int, str]:
+    """``netstat -ano``: local port -> PID, for listening TCP sockets and bound UDP ones on any, loopback or ``also``."""
     out = {}
     for ln in netstat.splitlines():
         p = ln.split()
         if len(p) >= 4 and p[0] in ("TCP", "UDP"):
             addr = p[1]
             host, _, port = addr.rpartition(":")
-            if host not in ("0.0.0.0", "127.0.0.1", "[::]", "[::1]") or not port.isdigit():
+            if host not in ("0.0.0.0", "127.0.0.1", "[::]", "[::1]", also) or not port.isdigit():
                 continue
             if p[0] == "TCP" and (len(p) < 5 or p[3] != "LISTENING"):
                 continue
             out[int(port)] = p[-1]
     return out
+
+
+def no_isaac_args(pool_args: list[str]) -> list[str]:
+    """The options that only `uw pool` (Isaac) knows, among those that would go to the physics process."""
+    return [a for a in pool_args if a.split("=")[0] in ("--gui", "--view", "--stats-file", "--headless")]
 
 
 def missing_props(cfg_text_ids: list[str], props_dir: Path) -> list[str]:
@@ -186,8 +264,31 @@ def wsl(*args, distro: str | None = DISTRO, interactive: bool = False) -> subpro
     return run(cmd)
 
 
-def wsl_bash(script: str, interactive: bool = False) -> subprocess.CompletedProcess:
-    return wsl("--cd", str(REPO), "--", "bash", "-lc", script, interactive=interactive)
+def wsl_script(*args: str, user: str | None = None, interactive: bool = False) -> subprocess.CompletedProcess:
+    """`bash <repo script> <plain words>` in the distribution. Only plain words: what follows `--` is parsed again by a
+    shell inside WSL, so a `$(...)` or a quote in an argument would not arrive as written."""
+    return wsl(*(["-u", user] if user else []), "--cd", str(REPO), "--", "bash", *args, interactive=interactive)
+
+
+STACK = "deploy/hil/windows/pool/stack.sh"
+
+
+def ps(script: str) -> subprocess.CompletedProcess:
+    return run(["powershell", "-NoProfile", "-EncodedCommand", encoded(script)])
+
+
+def ps_admin(script: str) -> bool:
+    """Run one PowerShell line as administrator (Windows asks). True if it succeeded."""
+    inner = encoded(f"$ErrorActionPreference = 'Stop'; {script}")
+    r = ps("$p = Start-Process powershell -Verb RunAs -Wait -PassThru -WindowStyle Hidden -ArgumentList "
+           f"'-NoProfile','-EncodedCommand','{inner}'; exit $p.ExitCode")
+    return r.returncode == 0
+
+
+def rule_ok(*names: str) -> bool:
+    """Are these firewall rules there?"""
+    return ps("foreach ($n in " + ",".join(f"'{n}'" for n in names) + ") { if (-not (Get-NetFirewallRule -Name $n "
+              "-ErrorAction SilentlyContinue)) { exit 1 } } exit 0").returncode == 0
 
 
 def check_repo(st: Step) -> None:
@@ -214,50 +315,48 @@ def check_wsl(st: Step) -> None:
     if v is None or v < 2:
         st.fail(f"WSL {v or 'too old'}: the store version 2.x is needed", "`wsl --update` (as administrator), then again")
     st.ok(f"WSL {v}")
-    example = (HERE / "wslconfig.example").read_text()
-    current = WSLCONFIG.read_text() if WSLCONFIG.is_file() else None
-    text, added = merge_wslconfig(current, example)
-    mode = networking_mode(text)
-    if mode is not None and mode.lower() != "mirrored":
-        st.fail(f"{WSLCONFIG} sets networkingMode={mode}; the pool needs mirrored",
-                "change it to networkingMode=mirrored (it applies to every WSL distribution), then `wsl --shutdown`")
+    current = WSLCONFIG.read_text(encoding="utf-8-sig") if WSLCONFIG.is_file() else None
+    name = wslconfig_example(sys.getwindowsversion().build, current)
+    text, added = merge_wslconfig(current, (HERE / name).read_text(encoding="utf-8"))
     if not added:
-        st.ok(f"{WSLCONFIG} (mirrored networking)")
+        st.ok(f"{WSLCONFIG} ({name})")
     elif st.do(f"{WSLCONFIG}: adding {', '.join(added)}; then wsl --shutdown"):
         if current is not None:
             shutil.copyfile(WSLCONFIG, WSLCONFIG.parent / ".wslconfig.bak")
-        WSLCONFIG.write_text(text)
+        WSLCONFIG.write_text(text, encoding="utf-8")
         run(["wsl", "--shutdown"])
     names = distros(decode(run(["wsl", "-l", "-q"]).stdout))
     if DISTRO not in names:
-        if st.do(f"the WSL distribution {DISTRO}: installing it (it asks for a Linux user name and password)"):
-            subprocess.run(["wsl", "--install", "-d", DISTRO])
+        if st.do(f"the WSL distribution {DISTRO}: installing it (a download of a few hundred MB)"):
+            subprocess.run(["wsl", "--install", "-d", DISTRO, "--no-launch"])
             if DISTRO not in distros(decode(run(["wsl", "-l", "-q"]).stdout)):
                 st.fail(f"{DISTRO} is not installed", "`wsl --install -d Ubuntu-24.04`, create the user, then again")
+            r = wsl_script("deploy/hil/windows/pool/provision_wsl.sh", user="root")
+            if r.returncode != 0:
+                st.fail(f"{DISTRO}: its user was not created", decode(r.stdout + r.stderr).strip()[-400:])
+            run(["wsl", "--terminate", DISTRO])
     else:
         st.ok(f"distribution {DISTRO}")
 
 
-def docker_ready() -> tuple[bool, str]:
-    r = wsl_bash('[ "$(ps -p 1 -o comm=)" = systemd ] || { echo NO_SYSTEMD; exit 0; }; '
-                 'docker info >/dev/null 2>&1 && echo DOCKER_OK || echo NO_DOCKER; '
-                 'echo "MODE=$(wslinfo --networking-mode 2>/dev/null)"')
-    out = decode(r.stdout)
-    return "DOCKER_OK" in out, out
+def docker_ready() -> tuple[bool, Net | None]:
+    """(Docker usable in the distribution, its network; None when the distribution did not answer)."""
+    out = decode(wsl_script(STACK, "ready").stdout)
+    return "DOCKER_OK" in out, parse_net(out) if "MODE=" in out else None
 
 
-def check_docker(st: Step) -> None:
+def check_docker(st: Step) -> Net | None:
+    """Docker and systemd in the distribution; the network it is on (None only in --check, when it does not answer)."""
     for attempt in range(4):
-        ready, out = docker_ready()
-        if "MODE=" in out and "MODE=mirrored" not in out:
-            st.fail(f"WSL networking is not mirrored ({out.split('MODE=')[-1].strip() or 'unknown'})",
-                    "Windows 11 22H2 or later is needed; check %UserProfile%\\.wslconfig, then `wsl --shutdown`")
+        ready, net = docker_ready()
+        if net is not None and net.problem():
+            st.fail(*net.problem())
         if ready:
             st.ok("Docker Engine and systemd in WSL")
-            return
-        if not st.do("Docker and systemd in WSL: setup_blueos_wsl.sh (sudo asks for the WSL password)"):
-            return
-        wsl_bash("bash deploy/hil/windows/pool/setup_blueos_wsl.sh", interactive=True)
+            return net
+        if not st.do("Docker and systemd in WSL: setup_blueos_wsl.sh (sudo may ask for the WSL password)"):
+            return net
+        wsl_script("deploy/hil/windows/pool/setup_blueos_wsl.sh", interactive=True)
         print(f"[pool]       restarting {DISTRO} (systemd, the docker group)", flush=True)
         run(["wsl", "--terminate", DISTRO])
         time.sleep(3)
@@ -265,9 +364,26 @@ def check_docker(st: Step) -> None:
             "distribution and read its messages")
 
 
-def check_ports(st: Step) -> None:
-    held = listening_ports(decode(run(["netstat", "-ano"]).stdout))
-    stack_up = "Up" in decode(wsl_bash("docker ps --filter name=uw-pool-blueos --format '{{.Status}}'").stdout)
+def check_network(st: Step, net: Net | None) -> None:
+    if net is None:
+        return
+    if not net.nat:
+        st.ok("network: mirrored, Windows and WSL share 127.0.0.1")
+        return
+    st.ok(f"network: NAT, Windows is {net.host} for WSL")
+    if rule_ok(*FIREWALL):
+        st.ok("firewall: WSL may reach the physics and the DVL")
+    elif st.do("firewall: letting WSL reach the physics and the DVL (Windows asks for permission, once)"):
+        rules = "; ".join(f"Remove-NetFirewallRule -Name {n} -ErrorAction SilentlyContinue; New-NetFirewallRule -Name {n} "
+                          f"-DisplayName 'uw pool: from WSL ({proto})' -Direction Inbound -Protocol {proto} -LocalPort {ports} "
+                          "-RemoteAddress LocalSubnet -Profile Any -Action Allow" for n, (proto, ports) in FIREWALL.items())
+        if not ps_admin(rules):
+            st.fail("the firewall rules were not added", "run it again and answer yes: without them WSL cannot reach the physics")
+
+
+def check_ports(st: Step, net: Net | None) -> None:
+    held = listening_ports(decode(run(["netstat", "-ano"]).stdout), net.host if net else "127.0.0.1")
+    stack_up = DISTRO in distros(decode(run(["wsl", "-l", "-q"]).stdout)) and wsl_script(STACK, "is-up").returncode == 0
     for port, what in {**({} if stack_up else STACK_PORTS), **ISAAC_PORTS}.items():
         if port in held:
             pid = held[port]
@@ -329,29 +445,97 @@ def open_cockpit(st: Step) -> None:
         os.startfile("http://localhost")  # noqa: S606 - Windows only, the default browser
 
 
+def physics_env() -> dict:
+    return dict(os.environ, PYTHONUTF8="1", PYTHONUNBUFFERED="1")
+
+
+def run_test(pool_args: list[str]) -> int:
+    """The functional test without Isaac: the stack, a fresh ArduSub, the physics process here, BlueOS and the DVL
+    configured, then the automatic flight. Each step's output is in output/pool/test/<step>.log."""
+    out = REPO / "output" / "pool" / "test"
+    out.mkdir(parents=True, exist_ok=True)
+    results: list[tuple[str, bool]] = []
+
+    def step(name: str, *args: str) -> bool:
+        print(f"[pool] test  {name} ...", flush=True)
+        r = wsl_script(STACK, *args)
+        text = decode(r.stdout) + decode(r.stderr)
+        (out / f"{name}.log").write_text(text, encoding="utf-8")
+        ok = r.returncode == 0 and not (name == "status" and status_failures(text))
+        results.append((name, ok))
+        print("\n".join("             " + ln for ln in text.strip().splitlines()[-24:]), flush=True)
+        return ok
+
+    physics = None
+    try:
+        if step("up", "up") and step("restart-sitl", "restart-sitl"):
+            with open(out / "physics.log", "wb") as log:
+                physics = subprocess.Popen([sys.executable, "-m", "vehicles.common.physics_proc", "--profile",
+                                            "workstation", *pool_args], cwd=REPO, env=physics_env(),
+                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+            if step("configure", "configure"):
+                step("status", "status")
+                step("smoke", "smoke", "--dvl")
+            alive = physics.poll() is None
+            results.append(("physics still running", alive))
+    finally:
+        if physics is not None and physics.poll() is None:
+            physics.terminate()
+            physics.wait(10)
+    ok = len(results) == 6 and all(good for _, good in results)
+    lines = [f"  [{'ok' if good else 'FAIL'}] {name}" for name, good in results]
+    (out / "summary.txt").write_text("\n".join(lines + ["PASSED" if ok else "FAILED"]) + "\n", encoding="utf-8")
+    print("\n".join(["[pool] test result", *lines, f"[pool] {'PASSED' if ok else 'FAILED'}: logs in {out}"]), flush=True)
+    return 0 if ok else 1
+
+
+def status_failures(text: str) -> list[str]:
+    """`stack.sh status`: the links that do not answer; without Isaac nobody publishes the camera, so not that one."""
+    return [ln.strip() for ln in text.splitlines() if "[FAIL]" in ln and "camera publishing" not in ln]
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(prog="pool.bat", description=__doc__.split("\n\n")[0],
                                  formatter_class=argparse.RawDescriptionHelpFormatter, epilog=__doc__)
     ap.add_argument("--check", action="store_true", help="only report; change nothing")
     ap.add_argument("--no-props", action="store_true", help="do not fetch the COCO objects' models")
     ap.add_argument("--no-cockpit", action="store_true", help="do not open Cockpit")
+    ap.add_argument("--no-isaac", action="store_true", help="the physics process alone: no GPU, no camera")
+    ap.add_argument("--test", action="store_true", help="without Isaac: everything up, the automatic flight, a report")
+    ap.add_argument("--setup", action="store_true", help="set up and fetch the images, start nothing")
     args, pool_args = ap.parse_known_args(argv)
+    args.no_isaac = args.no_isaac or args.test
+    if args.no_isaac and no_isaac_args(pool_args):
+        raise SystemExit(f"[pool] {' '.join(no_isaac_args(pool_args))}: only with Isaac (here --no-isaac)")
     if os.name != "nt":
         raise SystemExit("pool.bat is for the Work machine (Windows); on linus see docs/pool.md, scenario C")
     st = Step(args.check)
     print(f"[pool] repo {REPO}, WSL distribution {DISTRO}", flush=True)
     check_repo(st)
     check_wsl(st)
-    check_docker(st)
-    check_ports(st)
-    check_assets(st, props=not args.no_props)
+    net = check_docker(st)
+    check_network(st, net)
+    check_ports(st, net)
+    if not args.no_isaac:
+        check_assets(st, props=not args.no_props)
     if args.check:
         print(f"[pool] {len(st.problems)} things to do" if st.problems else "[pool] all ready: pool.bat starts it")
         return 1 if st.problems else 0
+    pool_args += net.args()
+    if args.setup:
+        print("[pool] images: SITL is built, BlueOS and the rest are pulled (about 2 GB the first time)", flush=True)
+        rc = wsl_script(STACK, "fetch", interactive=True).returncode
+        print(f"[pool] setup {'done' if rc == 0 else 'FAILED: the images did not arrive, run it again'}", flush=True)
+        return rc
+    if args.test:
+        return run_test(pool_args)
     if not args.no_cockpit:
         open_cockpit(st)
     print("[pool] starting: deploy\\hil\\windows\\pool\\run_pool.bat " + " ".join(pool_args), flush=True)
-    return subprocess.run(["cmd", "/c", str(HERE / "run_pool.bat"), *pool_args], cwd=REPO).returncode
+    env = dict(os.environ)
+    if args.no_isaac:
+        env.update(UW_POOL_NO_ISAAC="1", UW_PYTHON=sys.executable)
+    return subprocess.run(["cmd", "/c", str(HERE / "run_pool.bat"), *pool_args], cwd=REPO, env=env).returncode
 
 
 if __name__ == "__main__":

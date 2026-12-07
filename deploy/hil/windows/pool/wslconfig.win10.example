@@ -1,0 +1,8 @@
+# The .wslconfig for Windows 10, where WSL has no mirrored networking (pool_up.py picks this file or wslconfig.example).
+# WSL stays behind its NAT: Windows reaches BlueOS and mediamtx on localhost, WSL reaches Windows at its gateway address.
+[wsl2]
+localhostForwarding=true
+
+[general]
+# systemd services and containers do not count as activity: without this WSL stops the distribution after 15 s
+instanceIdleTimeout=-1
