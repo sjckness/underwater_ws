@@ -5,7 +5,8 @@ runs anywhere (linus, Work's Windows Python, WSL).
 
 1. Autopilot board "Manual" (BlueOS >= 1.5.0-beta.3): BlueOS runs no autopilot of its own and takes MAVLink from its
    master endpoint, by default udpin 0.0.0.0:14551, where the pool's ArduSub SITL sends (deploy/docker/pool/compose.yaml,
-   MAVLINK_OUT=udpclient:<BlueOS IPv4>:14551). Checked against BlueOS 1.5.0-beta.43 on 2026-11-25.
+   MAVLINK_OUT=udpclient:<BlueOS IPv4>:14551). Checked against BlueOS 1.5.0-beta.43 on 2026-11-25. Its factory endpoint
+   to a topside computer at 192.168.2.1 goes off (stop_client_link).
 2. A "Redirect" video stream in the camera manager, pulling the Isaac camera from mediamtx over RTSP; Cockpit then
    gets it over WebRTC like a real camera. An existing stream with the same name is replaced.
 
@@ -78,6 +79,24 @@ def set_manual_board(blueos: str, endpoint_port: int) -> None:
         call("POST", f"{ap}/board", manual, timeout=60.0)
         print("  board set to Manual")
     print(f"  autopilot: board Manual, MAVLink in on UDP {endpoint_port}")
+
+
+def stop_client_link(blueos: str) -> None:
+    """BlueOS's factory endpoint to the topside computer, 192.168.2.1:14550, off: here there is none. On a PC that has that
+    address for the bench Pi (hil.bat setup) it is BlueOS itself, whose "GCS Server Link" listens on 14550: every message
+    went round for ever, and the router alone took 1.7 CPUs (Windows 11's mirrored network, 2026-12-07)."""
+    url = f"{blueos}/ardupilot-manager/v1.0/endpoints/"
+    for _ in range(5):
+        on = [e for e in call("GET", url) or []
+              if (e["connection_type"], e["place"], e["argument"]) == ("udpout", "192.168.2.1", 14550) and e["enabled"]]
+        if not on:
+            return
+        print(f"  MAVLink: '{on[0]['name']}' to 192.168.2.1:14550 off")
+        try:
+            call("PUT", url, [{**e, "enabled": False} for e in on], timeout=30.0)
+        except urllib.error.HTTPError:          # 500, yet saved: BlueOS was restarting its router by itself at that moment
+            time.sleep(3.0)
+    raise SystemExit("BlueOS does not switch off its endpoint to 192.168.2.1:14550")
 
 
 MAVROS_ENDPOINT = "uw-ros-mavros"
@@ -225,6 +244,7 @@ def main(argv=None) -> int:
     print(f"BlueOS {blueos}:")
     wait_up(blueos, args.wait)
     set_manual_board(blueos, args.mavlink_port)
+    stop_client_link(blueos)
     set_stream(blueos, args.rtsp)
     if args.mavros_endpoint:
         set_mavros_endpoint(blueos, args.mavros_endpoint)

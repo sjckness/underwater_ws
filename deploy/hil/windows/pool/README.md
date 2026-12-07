@@ -176,6 +176,7 @@ I punti dove la Work può differire da linus, dal più probabile.
 | `status`: "A50 emulated" FAIL con Isaac su | il TCP verso Windows non passa sul loopback | In `deploy/docker/pool/.env`: `DVL_HOST=<IPv4 di Windows>:8061`. Poi `--set dvl.device.bind=0.0.0.0`. |
 | `status`: "DVL gateway" FAIL; l'estensione resta su "waiting for cable-guy" | la rete bridge docker non funziona con la rete mirrored | Annota `ip addr` e `docker network inspect uw-pool-blueos` e riporta a linus: serve un'altra strada. |
 | `status`: "camera publishing" FAIL con Isaac su | ffmpeg non raggiunge mediamtx | In `run.log` cerca l'errore di `stream`. Prova `--set stream.url=rtsp://<IPv4 di Windows>:8654/rov`. |
+| Cockpit: "All available video stream IPs are being blocked" | Cockpit ricorda l'indirizzo da cui arrivava il video, e quello di WSL può cambiare a ogni riavvio (Windows 10) | *Close*. Se il video non torna: Settings > Video, svuota "Allowed WebRTC remote IP Addresses". |
 | Video ok in `:8889` ma non in Cockpit | WebRTC (UDP) tra Windows e WSL | `hostAddressLoopback=true` in `.wslconfig` (c'è nell'esempio), poi `wsl --shutdown`. Prova anche l'altra variante di Cockpit (§2.8). |
 | `blueos_setup.log`: "no live heartbeat" | SITL non manda a BlueOS, o la fisica non gira | `stack.sh logs sitl`: SITL manda a `udpclient:127.0.0.1:14551`; BlueOS ascolta su 14551 (board Manual). Rilancia `stack.sh configure`. |
 | Il ROV si disarma dopo 3 s in Cockpit | il failsafe `FS_PILOT_INPUT` | In Cockpit attiva l'invio del joystick anche con la finestra senza focus. |

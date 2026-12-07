@@ -138,7 +138,7 @@ def test_the_nucleus_parameters_take_position_velocity_and_yaw_from_external_nav
 
 # ------------------------------------------------------------------------------- the MAVROS endpoint (M12)
 class _Endpoints(BaseHTTPRequestHandler):
-    """BlueOS 1.5's ardupilot-manager: GET /endpoints/ lists, POST adds a list, DELETE removes a list."""
+    """BlueOS 1.5's ardupilot-manager: GET /endpoints/ lists, POST adds a list, PUT changes one, DELETE removes one."""
 
     def _body(self):
         n = int(self.headers.get("Content-Length") or 0)
@@ -161,6 +161,14 @@ class _Endpoints(BaseHTTPRequestHandler):
         self.server.endpoints += new
         self._reply()
 
+    def do_PUT(self):  # noqa: N802
+        new = {e["name"]: e for e in self._body()}
+        self.server.log.append(("PUT", sorted(new)))
+        self.server.endpoints = [new.get(e["name"], e) for e in self.server.endpoints]
+        if self.server.put_500:
+            return self.send_error(500)
+        self._reply()
+
     def do_DELETE(self):  # noqa: N802
         gone = {e["name"] for e in self._body()}
         self.server.log.append(("DELETE", sorted(gone)))
@@ -175,11 +183,28 @@ class _Endpoints(BaseHTTPRequestHandler):
 def ardupilot_manager():
     srv = HTTPServer(("127.0.0.1", 0), _Endpoints)
     srv.endpoints = [{"name": "Internal Link", "connection_type": "tcpin", "place": "127.0.0.1", "argument": 5777}]
-    srv.log = []
+    srv.log, srv.put_500 = [], False
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     yield srv
     srv.shutdown()
     srv.server_close()
+
+
+@pytest.mark.parametrize("put_500", [False, True])
+def test_the_link_to_the_topside_computer_goes_off_once(ardupilot_manager, monkeypatch, put_500):
+    """On a PC that is 192.168.2.1 itself the factory's endpoint is a loop through BlueOS's own port 14550. BlueOS may answer
+    500 although it saved the change (its router was restarting)."""
+    import pool_blueos_setup as setup
+    monkeypatch.setattr(setup.time, "sleep", lambda s: None)
+    ardupilot_manager.put_500 = put_500
+    url = f"http://127.0.0.1:{ardupilot_manager.server_port}"
+    server = {"name": "GCS Server Link", "connection_type": "udpin", "place": "0.0.0.0", "argument": 14550, "enabled": True}
+    ardupilot_manager.endpoints += [server, {**server, "name": "GCS Client Link", "connection_type": "udpout", "place": "192.168.2.1"}]
+    setup.stop_client_link(url)
+    assert {e["name"]: e.get("enabled") for e in ardupilot_manager.endpoints} == {
+        "Internal Link": None, "GCS Server Link": True, "GCS Client Link": False}
+    setup.stop_client_link(url)
+    assert ardupilot_manager.log == [("PUT", ["GCS Client Link"])], "already off: nothing to do"
 
 
 def test_the_mavros_endpoint_is_created_once_and_replaced_when_it_moves(ardupilot_manager):
