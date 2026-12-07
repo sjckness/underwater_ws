@@ -35,6 +35,10 @@
     </component>
   </settings>
   <settings pass="oobeSystem">
+    <!-- without it Windows 11 stops at its first start to ask the country and the keyboard -->
+    <component name="Microsoft-Windows-International-Core" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
+      <InputLocale>@LANG@</InputLocale><SystemLocale>@LANG@</SystemLocale><UILanguage>@LANG@</UILanguage><UserLocale>@LANG@</UserLocale>
+    </component>
     <component name="Microsoft-Windows-Shell-Setup" processorArchitecture="amd64" publicKeyToken="31bf3856ad364e35" language="neutral" versionScope="nonSxS">
       <OOBE>
         <HideEULAPage>true</HideEULAPage><HideOnlineAccountScreens>true</HideOnlineAccountScreens>

@@ -74,7 +74,9 @@ def adapters(text: str) -> list[tuple[int, str, str]]:
 
 # -------------------------------------------------------------------------------------------------- actions
 LIST_ADAPTERS = ("Get-NetAdapter -Physical | Where-Object { $_.MediaType -eq '802.3' } | "
-                 "ForEach-Object { \"$($_.ifIndex)|$($_.Name)|$($_.Status)\" }")
+                 "ForEach-Object { $a = (Get-NetIPAddress -InterfaceIndex $_.ifIndex -AddressFamily IPv4 -ErrorAction "
+                 "SilentlyContinue).IPAddress -join ' '; if (-not $a) { $a = 'no address' }; "
+                 "\"$($_.ifIndex)|$($_.Name)|$($_.Status), $a\" }")
 
 
 def address_ok() -> bool:
@@ -112,7 +114,7 @@ def setup() -> int:
             print("[hil] no Ethernet adapter found: plug in the one the Pi is on, then again", flush=True)
             return 1
         print(f"[hil] which adapter is the Pi's cable on? It gets the fixed address {PC}/24 and no longer asks a router "
-              "for one:\n" + "\n".join(f"   {i}  {name} ({status})" for i, name, status in nics), flush=True)
+              "for one. Before that the Pi's has no address, or one that starts with 169.254:\n" + "\n".join(f"   {i}  {name} ({status})" for i, name, status in nics), flush=True)
         choice = input("[hil] number (Enter: none, stop): ").strip()
         if choice not in [str(i) for i, _, _ in nics]:
             print("[hil] nothing changed", flush=True)

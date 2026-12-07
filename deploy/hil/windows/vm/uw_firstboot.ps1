@@ -1,12 +1,14 @@
-# First login of winvm.sh's test VM: OpenSSH with the key on the answer disk, no UAC questions, no sleep.
+# First login of winvm.sh's test VM: OpenSSH and linus's key from the answer disk, no UAC questions, no sleep, no updates by themselves.
 $ErrorActionPreference = 'Stop'
 Start-Transcript C:\uw_firstboot.log
 Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -Name ConsentPromptBehaviorAdmin -Value 0
 powercfg /change standby-timeout-ac 0
 powercfg /change monitor-timeout-ac 0
-for ($i = 0; $i -lt 30 -and $null -eq (Get-Service sshd -ErrorAction SilentlyContinue); $i++) {     # the network may come late
-    try { Add-WindowsCapability -Online -Name 'OpenSSH.Server~~~~0.0.1.0' | Out-Null } catch { Start-Sleep 10 }
-}
+$au = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\WindowsUpdate\AU'
+New-Item $au -Force | Out-Null
+Set-ItemProperty $au -Name NoAutoUpdate -Value 1 -Type DWord            # they would keep the disk busy and restart during a test
+$msi = Start-Process msiexec -Wait -PassThru -ArgumentList '/i', "`"$(Join-Path $PSScriptRoot 'openssh.msi')`"", '/qn', '/norestart'
+if ($msi.ExitCode -notin 0, 3010) { throw "openssh.msi: $($msi.ExitCode)" }
 Start-Service sshd                                                      # writes C:\ProgramData\ssh on its first start
 Set-Service sshd -StartupType Automatic
 $keys = 'C:\ProgramData\ssh\administrators_authorized_keys'

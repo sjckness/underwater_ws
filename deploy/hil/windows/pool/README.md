@@ -57,7 +57,7 @@ WSL ha due tipi di rete, e `pool.bat` e `hil.bat` si adattano da soli:
 
 - Su Windows 10 si parte da **`pool.bat`**, non da `run_pool.bat`: è `pool.bat` che aggiunge gli indirizzi.
 - Se WSL sceglie per sé una rete che contiene quella dei container (172.31.250.0/24), `pool.bat` si ferma e lo dice: riavvia Windows.
-- **Il video in Cockpit su Windows 10 è da verificare:** passa in UDP (WebRTC), che `localhost` non inoltra. Deve arrivare dall'indirizzo di WSL.
+- **Il video in Cockpit:** passa in UDP (WebRTC), che `localhost` non inoltra, e arriva direttamente dall'indirizzo di WSL. La prima volta Windows chiede se sbloccare Cockpit nel firewall: *Allow*. Provato con questa rete su Windows 11 (2026-12-07), non ancora su un Windows 10.
 - **Isaac Sim 5.1 va su entrambi.** La 6.1 non supporta più Windows 10.
 - La stessa strada si prova su Windows 11 con `networkingMode=nat` in `.wslconfig`.
 
@@ -203,11 +203,18 @@ Due VM usa e getta su linus, Windows 11 (`uw-win11`) e Windows 10 (`uw-win10`, c
 
 ```bash
 W=deploy/hil/windows/vm/winvm.sh
-bash $W create            # Windows senza domande, circa 20 minuti
+bash $W create            # Windows senza domande (il disco di /HDD2T è meccanico: può volerci più di un'ora)
 bash $W snapshot pulito   # per rifare l'installazione da zero: winvm.sh revert pulito
 bash $W install           # il commit corrente del branch, come su un PC nuovo, riavvio compreso
 bash $W test              # pool.bat --test; il rapporto torna in output/winvm/<vm>/
 bash $W cable             # il cavo della Pi alla VM, poi nella sua finestra: hil.bat setup, hil.bat, hil.bat fly
+bash $W fakepi            # al posto di `cable`, senza la Pi: quella finta in un container, stampa la sua password SSH
 ```
+
+Se `create` scade prima che Windows sia pronto, la VM resta accesa: `winvm.sh view` mostra lo schermo e `winvm.sh wait` riprende l'attesa.
+
+Dopo `install` conviene un secondo snapshot (`winvm.sh snapshot installato`, diversi minuti su /HDD2T), per rifare solo le prove. Nella VM WSL apre da sé una finestra di benvenuto: si chiude e basta.
+
+Senza GPU la VM si satura appena Cockpit mostra un video a 720p: le prove di prestazioni qui non valgono.
 
 Solo i commit arrivano nella VM: le modifiche non committate no. La VM non chiede conferme (UAC automatico) ed entra da sola: non è un esempio da copiare su un PC vero.
