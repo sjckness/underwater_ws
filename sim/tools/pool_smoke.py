@@ -37,6 +37,8 @@ MODES = {"STABILIZE": 0, "ALT_HOLD": 2, "POSHOLD": 16, "MANUAL": 19}
 MSG = {"ATTITUDE": 30, "SCALED_PRESSURE": 29, "SERVO_OUTPUT_RAW": 36, "VFR_HUD": 74, "SIM_STATE": 108,
        "LOCAL_POSITION_NED": 32, "EKF_STATUS_REPORT": 193}
 EKF_VELOCITY_HORIZ = 1 << 1                 # EKF_STATUS_FLAGS
+EKF_POS_HORIZ_REL = 1 << 3
+EKF_POSITION_WAIT_S = 60.0                   # a SITL with an empty eeprom (the first start ever) needs ~45 s, later ones ~6
 # sub.parm's joystick map (the one Cockpit and QGC start from): BTN10 tilt up, BTN14 lights brighter
 BTN_MOUNT_CENTER, BTN_TILT_UP, BTN_LIGHTS_UP, BTN_LIGHTS_DOWN = 7, 10, 14, 13
 EARTH_R = 6378137.0
@@ -155,6 +157,13 @@ def dvl_checks(p: Pilot, tol: float) -> None:
     p.check("EKF horizontal velocity (DVL)", bool(ekf and ekf.flags & EKF_VELOCITY_HORIZ),
             "the EKF has it" if ekf and ekf.flags & EKF_VELOCITY_HORIZ else
             "missing: is the DVL extension running (docker compose ... dvl), and set up (pool_blueos_setup --dvl)?")
+    t0 = time.monotonic()                                    # ArduSub refuses POSHOLD until its EKF has a position
+    while not (p.last.get("EKF_STATUS_REPORT") and p.last["EKF_STATUS_REPORT"].flags & EKF_POS_HORIZ_REL):
+        if time.monotonic() - t0 > EKF_POSITION_WAIT_S:
+            break
+        p.pump(0.5)
+    if time.monotonic() - t0 > 0.5:
+        print(f"    waited {time.monotonic() - t0:.0f} s for the EKF's horizontal position", flush=True)
     p.set_mode("POSHOLD")
     hb = p.last.get("HEARTBEAT")
     if not p.check("POSHOLD engages", hb is not None and hb.custom_mode == MODES["POSHOLD"],
