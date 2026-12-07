@@ -1,4 +1,5 @@
-* text=auto
+# LF everywhere, on Windows too (Git for Windows would write CRLF): WSL and the containers read the same checkout
+* text=auto eol=lf
 
 *.bat text eol=crlf
 *.cmd text eol=crlf

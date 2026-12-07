@@ -196,12 +196,12 @@ def encoded(script: str) -> str:
 
 
 def crlf_files(ls_files_eol: str) -> list[str]:
-    """``git ls-files --eol``: the files checked out with CRLF although git keeps them LF."""
+    """``git ls-files --eol``: the files checked out with CRLF that .gitattributes does not want so (.bat and .ps1 are)."""
     out = []
     for ln in ls_files_eol.splitlines():
         info, sep, path = ln.partition("\t")                 # "i/lf w/crlf attr/text eol=lf<TAB>path"
         parts = info.split()
-        if sep and len(parts) >= 2 and parts[0] == "i/lf" and parts[1] == "w/crlf":
+        if sep and len(parts) >= 2 and parts[0] == "i/lf" and parts[1] == "w/crlf" and "eol=crlf" not in parts:
             out.append(path.strip())
     return out
 
@@ -437,7 +437,8 @@ def open_cockpit(st: Step) -> None:
     if exe is not None:
         st.ok(f"Cockpit: {exe} (vehicle address 127.0.0.1, Settings > General, once)")
         if not st.check_only:
-            subprocess.Popen([str(exe)], close_fds=True)
+            # its log, several lines a second, would cover ours in this window
+            subprocess.Popen([str(exe)], close_fds=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return
     print("[pool] note  no Cockpit desktop app found (UW_COCKPIT, or install 1.19.0 from github.com/bluerobotics/cockpit/"
           "releases); BlueOS opens in the browser: Extensions > Cockpit > Install", flush=True)

@@ -49,6 +49,7 @@ def test_the_wslconfig_gets_only_what_it_lacks():
 def test_crlf_files_and_ports_from_the_tools_text():
     eol = ("i/lf    w/crlf  attr/text eol=lf      \tdeploy/docker/pool/compose.yaml\n"
            "i/lf    w/lf    attr/text eol=lf      \tdeploy/hil/windows/pool/stack.sh\n"
+           "i/lf    w/crlf  attr/text eol=crlf    \tdeploy/docker/ardusub_sitl/run.bat\n"
            "i/crlf  w/crlf  attr/text eol=crlf    \tdeploy/hil/windows/pool/run_pool.bat\n")
     assert pu.crlf_files(eol) == ["deploy/docker/pool/compose.yaml"]
     netstat = ("  Proto  Local Address          Foreign Address        State           PID\n"
