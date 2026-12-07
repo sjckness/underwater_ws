@@ -22,6 +22,10 @@ up() {
     echo "fakepi: waiting for its Docker daemon"
     for _ in $(seq 60); do pi docker info >/dev/null 2>&1 && break; sleep 1; done
     pi docker info >/dev/null
+    # A recreated "Pi" has a new /etc but keeps blueos-core (a volume), which its daemon restarts before this script: a
+    # bind whose source is missing becomes an empty directory, and BlueOS then never starts
+    pi sh -c 'for f in /etc/machine-id /etc/dhcpcd.conf /etc/resolv.conf.host; do
+        if [ -d "$f" ]; then docker rm -f blueos-core >/dev/null 2>&1; rmdir "$f"; fi; done'
     pi sh -c 'mkdir -p /root/.config/blueos /usr/blueos/userdata /usr/blueos/extensions /usr/blueos/bin /etc/blueos \
         /var/logs/blueos /run/udev /var/run/dbus /var/run/wpa_supplicant /tmp/wpa_playground /home/pi/.ssh \
         /home/pi/.docker /root/.docker
