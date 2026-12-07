@@ -536,7 +536,14 @@ def main(argv=None) -> int:
     env = dict(os.environ)
     if args.no_isaac:
         env.update(UW_POOL_NO_ISAAC="1", UW_PYTHON=sys.executable)
-    return subprocess.run(["cmd", "/c", str(HERE / "run_pool.bat"), *pool_args], cwd=REPO, env=env).returncode
+    run_pool = subprocess.Popen(["cmd", "/c", str(HERE / "run_pool.bat"), *pool_args], cwd=REPO, env=env)
+    stopped = False
+    while True:
+        try:
+            rc = run_pool.wait()
+            return 0 if stopped else rc
+        except KeyboardInterrupt:           # the same Ctrl+C reached run_pool.bat: wait until it has closed everything
+            stopped = True
 
 
 if __name__ == "__main__":
