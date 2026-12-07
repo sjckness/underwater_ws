@@ -111,6 +111,7 @@ class PhysicsServer:
         self.last_reply = None
         self.dup = 0                             # resends of a packet already integrated (its reply was lost)
         self.missed = 0                          # frame counts skipped
+        self.unsent = 0                          # replies the system refused to send
         self.resets = 0                          # SITL restarts seen (frame count went down)
         self._win_wall = collections.deque(maxlen=self.WINDOW)   # time.monotonic() and sim t of the last packets
         self._win_t = collections.deque(maxlen=self.WINDOW)
@@ -258,6 +259,16 @@ class PhysicsServer:
         rpy = np.radians(fr.rpy_deg_from_rot(rot))
         return reply(state.t, state.rate_frd, f_body, state.position_ned - self.home_ned, rpy, rot @ state.velocity_frd)
 
+    def _send(self, data: bytes, addr) -> None:
+        """A reply that cannot leave is a lost packet, and SITL asks for it again: no reason for the vehicle to stop (Windows
+        under full load: WinError 10055, no buffer space, 2026-12-07)."""
+        try:
+            self.sock.sendto(data, addr)
+        except OSError as exc:
+            self.unsent += 1
+            if self.unsent <= 5 or self.unsent % 100 == 0:
+                log.warning("physics: a reply was not sent: %s (%d so far)", exc, self.unsent)
+
     def _run(self) -> None:
         dt = self.vehicle.params.dt
         wall0 = None
@@ -290,7 +301,7 @@ class PhysicsServer:
                             log.warning("physics: frame %d again (its reply was lost?), reply resent (%d so far)",
                                         frame_count, self.dup)
                         if self.last_reply is not None:
-                            self.sock.sendto(self.last_reply, addr)
+                            self._send(self.last_reply, addr)
                         continue
                     if frame_count < self.last_frame:
                         self._sitl_restarted(frame_count)
@@ -335,7 +346,7 @@ class PhysicsServer:
                     self.packets += 1               # counted before the reply leaves: whoever holds the reply
                     self.steps += n                 # also sees it counted (a loaded host showed 399 of 400)
                 self.last_reply = out
-                self.sock.sendto(out, addr)
+                self._send(out, addr)
         except Exception as exc:  # noqa: BLE001 - reported in the log and by ArduSubPose, never swallowed
             self.error = exc
             log.exception("physics: thread died")

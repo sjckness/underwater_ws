@@ -178,6 +178,36 @@ def test_a_resend_is_answered_from_the_cache_without_integrating(cfg):
         srv.close()
 
 
+def test_a_reply_that_cannot_leave_is_a_lost_packet(cfg):
+    """Windows under full load refuses a send (WinError 10055): the vehicle goes on, and SITL's resend gets the reply."""
+    class Full:
+        def __init__(self, sock):
+            self.sock, self.left = sock, 1
+
+        def sendto(self, data, addr):
+            if self.left:
+                self.left -= 1
+                raise OSError(10055, "no buffer space")
+            return self.sock.sendto(data, addr)
+
+        def __getattr__(self, name):
+            return getattr(self.sock, name)
+
+    srv = make_server(cfg).start()              # it opens the socket
+    srv.sock = Full(srv.sock)
+    c = Client(srv.port)
+    try:
+        c.s.settimeout(0.5)
+        with pytest.raises(socket.timeout):
+            c.send(servo([1500] * 8, frame=1))
+        c.send(servo([1500] * 8, frame=1))
+        c.send(servo([1500] * 8, frame=2))
+        assert srv.error is None and srv.unsent == 1 and srv.packets == 2 and srv.dup == 1
+    finally:
+        c.close()
+        srv.close()
+
+
 @pytest.mark.parametrize("mode", ["reset", "keep"])
 def test_a_restarted_sitl_finds_the_vehicle_at_its_start_or_where_it_was(cfg, mode):
     """The frame count going down is a SITL restart. reset: back to the start pose at rest; keep: nothing moves.
