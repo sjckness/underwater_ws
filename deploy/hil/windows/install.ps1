@@ -17,7 +17,7 @@ param(
     [switch]$Isaac, [switch]$Check, [switch]$NoCockpit, [switch]$NoShortcuts,
     [string]$Folder = (Join-Path $env:USERPROFILE 'underwater_ws'),
     [string]$Source = 'https://github.com/sjckness/underwater_ws.git',
-    [string]$Branch = 'main'
+    [string]$Branch = $(if ($env:UW_BRANCH) { $env:UW_BRANCH } else { 'main' })     # install.bat sets UW_BRANCH
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'           # Invoke-WebRequest is many times slower with the bar

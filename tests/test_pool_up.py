@@ -153,3 +153,10 @@ def test_the_firewall_opens_the_ports_of_the_config():
     tcp = {int(p) for p in pu.FIREWALL["uw-pool-wsl-tcp"][1].split(",")}
     assert pu.FIREWALL["uw-pool-wsl-udp"][1] == str(config.get(cfg, "physics.port"))
     assert {config.get(cfg, "physics.control.port"), 9031, 8061, 16171} == tcp
+
+
+def test_install_bat_is_stored_with_crlf():
+    """Downloaded alone from GitHub it arrives as git stores it, and CMD can miss a label in a file with LF."""
+    raw = (ROOT / "install.bat").read_bytes()
+    assert raw.count(b"\n") == raw.count(b"\r\n") > 0
+    assert "\ninstall.bat -text\n" in (ROOT / ".gitattributes").read_text()

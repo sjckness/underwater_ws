@@ -4,6 +4,8 @@
 *.bat text eol=crlf
 *.cmd text eol=crlf
 *.ps1 text eol=crlf
+# stored with its CRLF: downloaded alone from GitHub it arrives as stored, and CMD can miss a label in a file with LF
+install.bat -text
 *.sh text eol=lf
 *.py text eol=lf
 Dockerfile text eol=lf
