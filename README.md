@@ -10,6 +10,8 @@ morphing momoROV), the real BlueROV2 (BlueOS, ArduSub, ROS 2 in a BlueOS extensi
 and the machines it runs on. How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The 2026-11
 restructure (old path → new path, what to do on Work and Thor): [docs/MIGRATION.md](docs/MIGRATION.md).
 
+**On a Windows PC:** one command installs it, no Linux and no GPU needed: [the Windows guide](.github/README.md) (in Italian).
+
 ## Layout
 
 | Folder | What |
@@ -261,3 +263,7 @@ batches 85 and 87. To see the topics from a host shell: `ROS_DOMAIN_ID=73 ros2 t
 Do not run any ROS process, the `ros2` CLI included, while an f1tenth harness batch is running: its precheck
 aborts the batch. `python -m uw py` and `python -m uw test` start no ROS (the message tests build message objects
 only); `sim` (default sink `ros`), `sonar-only --sink ros` and `ros/src/sonar_relay` do.
+
+## License
+
+Apache License 2.0: [LICENSE](LICENSE), [NOTICE](NOTICE). Programs and 3-D models that the scripts download keep their own.

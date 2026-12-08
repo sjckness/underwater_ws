@@ -63,9 +63,9 @@ WSL ha due tipi di rete, e `pool.bat` e `hil.bat` si adattano da soli:
 
 ### Cosa è provato
 
-Il 2026-12-07, su linus, senza un Windows vero: il lato Linux (`provision_wsl.sh`, `setup_blueos_wsl.sh`, `stack.sh`) in un Ubuntu 24.04 pulito con systemd, la fisica con il Python 3.11 di Windows sotto Wine. Il flusso di `--test` passa 18/18 con la rete condivisa e con due reti separate come su Windows 10, al primo avvio e ai successivi. La logica di `install.ps1` gira con i comandi di Windows simulati.
+In una VM Windows 11 su linus (§7), il 2026-12-07 e 08: l'installazione da zero, anche da GitHub con i permessi di Windows veri, e `pool.bat --test` 18/18. Cockpit riceve telemetria e video (un'immagine di prova) sia con la rete condivisa sia con `networkingMode=nat`, quella di Windows 10. L'HIL con la Pi finta passa `fly` 13/13 e `smoke` 11/11.
 
-**Non ancora provati su un Windows vero:** `install.ps1`, WSL, il firewall, Cockpit, Isaac. Se un passo si ferma, il messaggio dice cosa fare. I §2–§5 restano la strada a mano e la guida ai problemi, e le note vanno in `output/pool/work_notes.md` (§6).
+**Non ancora provati:** un Windows 10 vero, un PC fisico, Isaac su Windows con questo installer, l'HIL con la Pi vera. I §2–§5 restano la strada a mano e la guida ai problemi, e le note vanno in `output/pool/work_notes.md` (§6).
 
 ## 1. Come è messo
 
