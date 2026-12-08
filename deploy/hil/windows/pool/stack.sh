@@ -9,6 +9,7 @@
 #   bash deploy/hil/windows/pool/stack.sh up            the stack up (the SITL image is built the first time, ~3 min)
 #   bash deploy/hil/windows/pool/stack.sh restart-sitl  a fresh ArduSub for a fresh physics process (docs/pool.md: before every
 #                                            uw pool, or its EKF keeps the old vehicle's heading)
+#   bash deploy/hil/windows/pool/stack.sh fast-sitl     for pool_up.py --bench: ArduSub no longer held to real time, until `up`
 #   bash deploy/hil/windows/pool/stack.sh configure     BlueOS's Manual board, the video stream and the DVL extension; waits for
 #                                            the vehicle (uw pool up), up to WAIT seconds (default 600).
 #                                            Log: output/pool/blueos_setup.log
@@ -52,6 +53,9 @@ case "${1:-}" in
         ;;
     restart-sitl)
         "${COMPOSE[@]}" restart sitl
+        ;;
+    fast-sitl)
+        SITL_SPEEDUP=50 "${COMPOSE[@]}" up -d sitl
         ;;
     configure)
         shift
@@ -101,7 +105,7 @@ case "${1:-}" in
         "${COMPOSE[@]}" pull --ignore-buildable --quiet
         ;;
     *)
-        sed -n '2,22p' "$0" | sed 's/^# \{0,1\}//'
+        sed -n '2,23p' "$0" | sed 's/^# \{0,1\}//'
         exit 2
         ;;
 esac

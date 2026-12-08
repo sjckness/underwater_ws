@@ -4,7 +4,8 @@ The underwater_ws simulator on a Windows PC, from nothing to a double click (dep
   install.bat              the parts every PC can run: physics, ArduSub, BlueOS, DVL, Cockpit, the HIL with the Pi
   install.bat -Isaac       also Isaac Sim 5.1 for the camera and the 3-D scene (NVIDIA RTX GPU, about 30 GB)
   install.bat -Check       only says what is missing
-  install.bat -NoCockpit   without the Cockpit app; -NoShortcuts without the desktop icons
+  install.bat -NoCockpit   without the Cockpit app; -NoShortcuts without the desktop icons; -NoBench without the benchmark
+                           at the end (bench.bat: how well this PC runs the simulator, 3 minutes)
 
 Every step is skipped when already done, so it can be run again at any time. Windows asks for permission for Git, for
 WSL and (Windows 10) for a firewall rule. After enabling WSL the PC must restart: the installation goes on by itself at
@@ -14,7 +15,7 @@ virtualization enabled in the BIOS. The network differs between the two: pool_up
 #>
 [CmdletBinding()]
 param(
-    [switch]$Isaac, [switch]$Check, [switch]$NoCockpit, [switch]$NoShortcuts,
+    [switch]$Isaac, [switch]$Check, [switch]$NoCockpit, [switch]$NoShortcuts, [switch]$NoBench,
     [string]$Folder = (Join-Path $env:USERPROFILE 'underwater_ws'),
     [string]$Source = 'https://github.com/sjckness/underwater_ws.git',
     [string]$Branch = $(if ($env:UW_BRANCH) { $env:UW_BRANCH } else { 'main' })     # install.bat sets UW_BRANCH
@@ -171,6 +172,7 @@ if ($Isaac) {
 if (-not $NoShortcuts -and -not $Check) {
     New-Shortcut 'Vasca prove' (Join-Path $repo 'pool.bat') 'The pool: ArduSub, BlueOS, DVL, Cockpit (and Isaac, if installed)'
     New-Shortcut 'HIL Raspberry' (Join-Path $repo 'hil.bat') 'The HIL with the bench Raspberry Pi (first time: hil.bat setup)'
+    New-Shortcut 'Benchmark PC' (Join-Path $repo 'bench.bat') 'How well this PC runs the simulator (3 minutes)'
     Ok 'the desktop icons'
 }
 
@@ -199,6 +201,7 @@ elseif (Todo 'WSL (administrator; then the PC may have to restart)') {
         if ($Isaac) { $again += ' -Isaac' }
         if ($NoCockpit) { $again += ' -NoCockpit' }
         if ($NoShortcuts) { $again += ' -NoShortcuts' }
+        if ($NoBench) { $again += ' -NoBench' }
         Set-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\RunOnce' -Name 'uw-install' -Value ('cmd /c "' + $again + '"')
         Write-Host '[install] RESTART the PC now: the installation goes on by itself at the next login' -ForegroundColor Yellow
         exit 3010
@@ -215,5 +218,12 @@ if ($Check) {
 $env:PYTHONUTF8 = '1'
 & $lightPython (Join-Path $repo 'deploy\hil\windows\pool\pool_up.py') --setup --no-isaac
 if ($LASTEXITCODE -ne 0) { Stop-Install 'the WSL part did not finish' 'read the lines above, then run install.bat again: it goes on from there' }
+# 9. how well this PC runs it. A slow PC is still installed: the result says so, and pool.bat reminds it
+if (-not $NoBench) {
+    if ($Isaac) { $env:ISAAC_ENV = $IsaacEnv }
+    $env:UW_NO_PAUSE = '1'
+    & (Join-Path $repo 'bench.bat') | Out-Host
+    if ($LASTEXITCODE -eq 2) { Write-Host '[install] note  the benchmark did not finish: `pool.bat --test` says what does not work' -ForegroundColor Yellow }
+}
 Write-Host '[install] done. Double click "Vasca prove" (pool.bat) to fly; `pool.bat --test` checks everything by itself.' -ForegroundColor Green
 exit 0

@@ -9,6 +9,8 @@
                                 itself on a PC without an Isaac environment
     pool.bat --test             --no-isaac, then BlueOS and the DVL configured, `stack.sh status` and the automatic
                                 flight (`stack.sh smoke --dvl`): report in output/pool/test, exit code 0 only if it passed
+    pool.bat --bench            how well this PC runs it, in about 3 minutes (pool_bench.py; bench.bat is the same): real
+                                time, the reserve, Isaac's frames where it is installed. Exit code 0 only above the minimum
     pool.bat --setup            the setup and the images, without starting anything (install.bat calls this)
 
 What it does, each step only when needed, so that the second run goes straight to the pool:
@@ -35,7 +37,9 @@ from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import ipaddress
+import json
 import os
 import re
 import shutil
@@ -450,6 +454,29 @@ def physics_env() -> dict:
     return dict(os.environ, PYTHONUTF8="1", PYTHONUNBUFFERED="1")
 
 
+def stack_step(out: Path, what: str, name: str, *args: str) -> tuple[bool, str]:
+    """One of stack.sh's actions, its output in ``out``/<name>.log and its last lines here."""
+    print(f"[pool] {what:<5} {name} ...", flush=True)
+    r = wsl_script(STACK, *args)
+    text = decode(r.stdout) + decode(r.stderr)
+    (out / f"{name}.log").write_text(text, encoding="utf-8")
+    return r.returncode == 0, text
+
+
+@contextlib.contextmanager
+def physics_process(log: Path, pool_args: list[str]):
+    """The physics on its own, without Isaac, until the end of the block."""
+    with open(log, "wb") as f:
+        p = subprocess.Popen([sys.executable, "-m", "vehicles.common.physics_proc", "--profile", "workstation", *pool_args],
+                             cwd=REPO, env=physics_env(), stdin=subprocess.DEVNULL, stdout=f, stderr=subprocess.STDOUT)
+        try:
+            yield p
+        finally:
+            if p.poll() is None:
+                p.terminate()
+                p.wait(10)
+
+
 def run_test(pool_args: list[str]) -> int:
     """The functional test without Isaac: the stack, a fresh ArduSub, the physics process here, BlueOS and the DVL
     configured, then the automatic flight. Each step's output is in output/pool/test/<step>.log."""
@@ -458,35 +485,108 @@ def run_test(pool_args: list[str]) -> int:
     results: list[tuple[str, bool]] = []
 
     def step(name: str, *args: str) -> bool:
-        print(f"[pool] test  {name} ...", flush=True)
-        r = wsl_script(STACK, *args)
-        text = decode(r.stdout) + decode(r.stderr)
-        (out / f"{name}.log").write_text(text, encoding="utf-8")
-        ok = r.returncode == 0 and not (name == "status" and status_failures(text))
+        ok, text = stack_step(out, "test", name, *args)
+        ok = ok and not (name == "status" and status_failures(text))
         results.append((name, ok))
         print("\n".join("             " + ln for ln in text.strip().splitlines()[-24:]), flush=True)
         return ok
 
-    physics = None
-    try:
-        if step("up", "up") and step("restart-sitl", "restart-sitl"):
-            with open(out / "physics.log", "wb") as log:
-                physics = subprocess.Popen([sys.executable, "-m", "vehicles.common.physics_proc", "--profile",
-                                            "workstation", *pool_args], cwd=REPO, env=physics_env(),
-                                           stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+    if step("up", "up") and step("restart-sitl", "restart-sitl"):
+        with physics_process(out / "physics.log", pool_args) as physics:
             if step("configure", "configure"):
                 step("status", "status")
                 step("smoke", "smoke", "--dvl")
-            alive = physics.poll() is None
-            results.append(("physics still running", alive))
-    finally:
-        if physics is not None and physics.poll() is None:
-            physics.terminate()
-            physics.wait(10)
+            results.append(("physics still running", physics.poll() is None))
     ok = len(results) == 6 and all(good for _, good in results)
     lines = [f"  [{'ok' if good else 'FAIL'}] {name}" for name, good in results]
     (out / "summary.txt").write_text("\n".join(lines + ["PASSED" if ok else "FAILED"]) + "\n", encoding="utf-8")
     print("\n".join(["[pool] test result", *lines, f"[pool] {'PASSED' if ok else 'FAILED'}: logs in {out}"]), flush=True)
+    return 0 if ok else 1
+
+
+BENCH = REPO / "output" / "pool" / "bench"
+
+
+def sample_physics(physics: subprocess.Popen, settle_s: float, seconds: float, wait_s: float = 60.0) -> list[dict]:
+    """The running physics' statistics every 2 s for ``seconds``, from ``settle_s`` after ArduSub's first packet."""
+    sys.path.insert(0, str(REPO))
+    from vehicles.common.simctl_client import SimCtl, SimCtlError
+    end = time.monotonic() + wait_s
+    while True:                                  # the process needs a moment, ArduSub a few seconds more
+        try:
+            with SimCtl() as sim:
+                if sim.stats()["sitl"]:
+                    break
+        except (OSError, SimCtlError):
+            pass
+        if physics.poll() is not None or time.monotonic() > end:
+            return []
+        time.sleep(1.0)
+    time.sleep(settle_s)
+    out = []
+    with SimCtl() as sim:
+        t0 = time.monotonic()
+        while time.monotonic() - t0 <= seconds:
+            st = sim.stats()
+            out.append({"wall": time.monotonic(), "t": sim.hello()["sim_t"], **{k: st[k] for k in ("stalls", "resets", "step_ms")}})
+            time.sleep(2.0)
+    return out
+
+
+def run_bench(pool_args: list[str], isaac: bool) -> int:
+    """pool_bench.py's three measurements and its verdict; the logs and result.json in output/pool/bench."""
+    import pool_bench as pb
+    BENCH.mkdir(parents=True, exist_ok=True)
+    (BENCH / "result.json").unlink(missing_ok=True)
+    print("[pool] bench about 3 minutes: leave the PC alone meanwhile", flush=True)
+
+    def failed(what: str) -> int:
+        print(f"[pool] bench FAILED: {what}. `pool.bat --test` says what does not work; logs in {BENCH}", flush=True)
+        return 2
+
+    def step(name: str) -> bool:
+        ok, text = stack_step(BENCH, "bench", name, name)
+        if not ok:
+            print("\n".join("             " + ln for ln in text.strip().splitlines()[-12:]), flush=True)
+        return ok
+
+    facts = json.loads(decode(ps(pb.FACTS).stdout))
+    smi = shutil.which("nvidia-smi")
+    nvidia = pb.parse_smi(decode(run([smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"]).stdout)) if smi else None
+    if not (step("up") and step("restart-sitl")):
+        return failed("the stack did not start")
+    with physics_process(BENCH / "live.log", pool_args) as physics:
+        if not step("configure"):                # BlueOS and the DVL at work, as in a session
+            return failed("BlueOS was not configured")
+        print("[pool] bench real time, 40 s ...", flush=True)
+        live = pb.speed(sample_physics(physics, 5.0, 40.0))
+    try:
+        if not step("fast-sitl"):
+            return failed("ArduSub did not restart")
+        with physics_process(BENCH / "free.log", [*pool_args, "--set", "physics.rtf=0"]) as physics:
+            print("[pool] bench as fast as it goes, 20 s ...", flush=True)
+            free = pb.speed(sample_physics(physics, 10.0, 20.0))
+    finally:
+        step("up")                               # ArduSub back to real time (`up` does it at any later start too)
+    if live is None or free is None:
+        return failed("ArduSub did not talk to the physics all the time")
+    frames = None
+    if isaac:
+        if not step("restart-sitl"):
+            return failed("ArduSub did not restart")
+        print("[pool] bench Isaac, 2 minutes after its start (the first start compiles shaders for minutes) ...", flush=True)
+        env = dict(os.environ, UW_RUNTIME="native", UW_PYTHON=sys.executable, PYTHONUTF8="1", OMNI_KIT_ACCEPT_EULA="YES",
+                   PIP_CONFIG_FILE="nul")
+        with open(BENCH / "isaac.log", "wb") as log:
+            subprocess.run([sys.executable, "-m", "uw", "pool", "--profile", "workstation", "--duration", "120", *pool_args],
+                           cwd=REPO, env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
+        frames = pb.isaac_fps((BENCH / "isaac.log").read_text(encoding="utf-8", errors="replace"))
+        if frames is None:
+            return failed("Isaac did not draw (isaac.log)")
+    ok, lines, data = pb.report(facts, nvidia, live, free, frames)
+    (BENCH / "result.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+    print("\n".join(["[pool] bench result", *lines, f"[pool] {'PASSED' if ok else 'BELOW THE MINIMUM'}: details in "
+                     f"{BENCH / 'result.json'}"]), flush=True)
     return 0 if ok else 1
 
 
@@ -503,6 +603,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-cockpit", action="store_true", help="do not open Cockpit")
     ap.add_argument("--no-isaac", action="store_true", help="the physics process alone: no GPU, no camera")
     ap.add_argument("--test", action="store_true", help="without Isaac: everything up, the automatic flight, a report")
+    ap.add_argument("--bench", action="store_true", help="how well this PC runs it (about 3 minutes)")
     ap.add_argument("--setup", action="store_true", help="set up and fetch the images, start nothing")
     args, pool_args = ap.parse_known_args(argv)
     args.no_isaac = args.no_isaac or args.test
@@ -530,6 +631,12 @@ def main(argv=None) -> int:
         return rc
     if args.test:
         return run_test(pool_args)
+    if args.bench:
+        return run_bench(pool_args, isaac=not args.no_isaac)
+    import pool_bench
+    warning = pool_bench.last_warning(BENCH / "result.json")
+    if warning:
+        print(f"[pool] WARN  {warning}: expect lag. After a change to the PC: bench.bat", flush=True)
     if not args.no_cockpit:
         open_cockpit(st)
     print("[pool] starting: deploy\\hil\\windows\\pool\\run_pool.bat " + " ".join(pool_args), flush=True)

@@ -5,6 +5,7 @@ rem   pool.bat                  headless (il video va in Cockpit)
 rem   pool.bat --gui            con la finestra di Isaac
 rem   pool.bat --no-isaac       senza Isaac ne' GPU: fisica, ArduSub, BlueOS, DVL e Cockpit, ma niente camera
 rem   pool.bat --test           senza Isaac: tutto su, volo automatico (18 controlli), rapporto in output\pool\test
+rem   pool.bat --bench          quanto va bene questo PC, in circa 3 minuti (anche: bench.bat)
 rem   pool.bat --check          dice solo cosa manca, non cambia niente
 rem   pool.bat --preset turbid  ogni altra opzione va a `uw pool`
 rem La prima volta su un PC nuovo: install.bat. Guida: deploy\hil\windows\pool\README.md.

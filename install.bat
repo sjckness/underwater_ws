@@ -1,6 +1,6 @@
 @echo off
 rem Installa il simulatore su un PC Windows 10 o 11: doppio clic. Vale da dentro il repo oppure da solo (scarica il resto da
-rem GitHub). Opzioni e dettagli: deploy\hil\windows\install.ps1 (-Isaac, -Check, -NoCockpit, -NoShortcuts).
+rem GitHub). Opzioni e dettagli: deploy\hil\windows\install.ps1 (-Isaac, -Check, -NoCockpit, -NoShortcuts, -NoBench).
 rem UW_BRANCH: il branch da cui scarica. Con il merge in main diventa main.
 setlocal
 if not defined UW_BRANCH set "UW_BRANCH=windows11"

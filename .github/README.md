@@ -1,122 +1,114 @@
-<p align="center"><img src="/docs/windows/img/banner.jpg" alt="Un BlueROV2 Heavy simulato nella vasca prove" width="100%"></p>
+<p align="center"><img src="/docs/windows/img/banner.jpg" alt="underwater_ws: un BlueROV2 Heavy simulato nella vasca prove" width="100%"></p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Windows_11-provato-0078D4?style=for-the-badge" alt="Windows 11: provato">
-  <img src="https://img.shields.io/badge/Windows_10-supportato,_da_provare-5E5E5E?style=for-the-badge" alt="Windows 10: supportato, da provare">
-  <img src="https://img.shields.io/badge/prova_automatica-18%2F18-2EA043?style=for-the-badge" alt="Prova automatica 18 su 18">
-  <a href="/LICENSE"><img src="https://img.shields.io/badge/licenza-Apache_2.0-F28D1A?style=for-the-badge" alt="Licenza Apache 2.0"></a>
+  <img src="https://img.shields.io/badge/Windows-11_%7C_10-0078D4?style=flat-square" alt="Windows 11 e 10">
+  <img src="https://img.shields.io/badge/ArduSub-4.5.7-444?style=flat-square" alt="ArduSub 4.5.7">
+  <img src="https://img.shields.io/badge/BlueOS-1.5.0--beta.43-444?style=flat-square" alt="BlueOS 1.5.0-beta.43">
+  <img src="https://img.shields.io/badge/Isaac_Sim-5.1_(facoltativo)-76B900?style=flat-square" alt="Isaac Sim 5.1, facoltativo">
+  <a href="/LICENSE"><img src="https://img.shields.io/badge/licenza-Apache_2.0-444?style=flat-square" alt="Licenza Apache 2.0"></a>
 </p>
 
-<p align="center">
-  <a href="#-parti-in-3-mosse"><b>Parti in 3 mosse</b></a> ·
-  <a href="#-installazione-passo-per-passo">Installazione</a> ·
-  <a href="#-controlla-che-funzioni">Prova automatica</a> ·
-  <a href="#-vola">Vola</a> ·
-  <a href="#-cambia-il-mondo">Cambia il mondo</a> ·
-  <a href="#-hil-con-la-raspberry-pi">HIL</a> ·
-  <a href="#-bug-classici">Bug classici</a>
-</p>
+# Simulatore di BlueROV2 per Windows
 
-Un **BlueROV2 Heavy** in una vasca di 50 × 25 m, sul tuo PC. Lo scafo e l'acqua sono simulati. Il resto è il software che gira sul ROV vero: **ArduSub** come autopilota, **BlueOS** come sistema di bordo, **Cockpit** per pilotare, e un DVL che tiene la posizione. Quello che impari qui vale anche in acqua.
+Simulatore software-in-the-loop e hardware-in-the-loop di un BlueROV2 Heavy, per ricerca su controllo, navigazione e percezione subacquea.
 
-## 🚀 Parti in 3 mosse
+- **Simulati:** la dinamica a 6 gradi di libertà (modello di Fossen), gli 8 propulsori, la corrente, il DVL Water Linked A50 e, con Isaac Sim, la camera con la torbidità dell'acqua.
+- **Reali:** ArduSub, BlueOS, l'estensione DVL e Cockpit, gli stessi programmi usati sul veicolo.
 
-**1.** Premi <kbd>Win</kbd> + <kbd>R</kbd>, incolla questa riga e dai Invio:
+| | |
+|---|---|
+| [1. Requisiti](#1-requisiti) | [5. Uso](#5-uso) |
+| [2. Installazione](#2-installazione) | [6. Scenari e disturbi](#6-scenari-e-disturbi) |
+| [3. Benchmark del PC](#3-benchmark-del-pc) | [7. Hardware-in-the-loop](#7-hardware-in-the-loop) |
+| [4. Verifica](#4-verifica) | [8. Problemi noti](#8-problemi-noti) |
 
-```bat
-cmd /k "cd /d %TEMP% & curl -fsSLO https://raw.githubusercontent.com/sjckness/underwater_ws/windows11/install.bat && install.bat"
+## 1. Requisiti
+
+| | Richiesto | Come controllare |
+|---|---|---|
+| Sistema | Windows 11, oppure Windows 10 build 19044.2311 / 19045.2311 o successiva | `winver` |
+| Virtualizzazione | attiva nel BIOS (Intel VT-x o AMD SVM) | Gestione attività, *Prestazioni*, *CPU* |
+| Spazio su disco | 15 GB; altri 30 GB con Isaac Sim | |
+| Utente | con diritti di amministratore | |
+| GPU | nessuna; NVIDIA RTX con almeno 8 GB solo per Isaac Sim | `nvidia-smi` |
+
+Senza Isaac Sim funziona tutto tranne la camera e la scena 3D.
+
+## 2. Installazione
+
+Apri **Terminale** (su Windows 10: **PowerShell**), non come amministratore, e incolla:
+
+```powershell
+curl.exe -LO https://raw.githubusercontent.com/sjckness/underwater_ws/windows11/install.bat
+.\install.bat
 ```
 
-**2.** Quando lo chiede, riavvia il PC. Al login l'installazione riprende da sola.
+**Prima fase.** Installa Git, Python 3.11, Cockpit e WSL. Windows chiede il permesso tre volte: *Git for Windows*, *Dism Image Servicing Utility*, *Windows installer*. Rispondi sempre **Sì**.
 
-**3.** Doppio clic su **Vasca prove** sul desktop. Si vola.
+<p align="center"><img src="/docs/windows/img/uac.png" alt="Richiesta di permesso di Windows per Git" width="38%"></p>
 
-> [!TIP]
-> Nella nostra macchina di prova l'installazione dura circa 40 minuti, quasi tutti di download e compilazione. Devi solo rispondere **Sì** quando Windows chiede un permesso.
+La fase finisce con la riga gialla `RESTART the PC now`:
 
-## 📋 Cosa serve
+<p align="center"><img src="/docs/windows/img/install_1.png" alt="Fine della prima fase dell'installazione" width="88%"></p>
 
-| | Minimo | Come controllare |
-|---|---|---|
-| **Windows** | 11, oppure 10 versione 21H2 o 22H2 aggiornata (build 19044.2311 o 19045.2311 in su) | <kbd>Win</kbd> + <kbd>R</kbd>, `winver` |
-| **Virtualizzazione** | attiva nel BIOS (*Intel VT-x* o *AMD SVM*) | Gestione attività → Prestazioni → CPU: «Virtualizzazione: abilitata» |
-| **Permessi** | il tuo utente deve poter rispondere Sì alle richieste di amministratore | |
-| **Rete** | circa 3 GB da scaricare | |
-| **Scheda video** | nessuna in particolare. Solo per la **scena 3D con la camera** serve una NVIDIA RTX | `nvidia-smi` |
-| **Gamepad** | facoltativo, USB o Bluetooth | |
+**Riavvio.** Riavvia il PC. Dopo il login l'installazione riprende da sola, anche con un paio di minuti di ritardo.
 
-Senza una RTX funziona tutto tranne le immagini: il ROV vola, ma la camera non c'è.
+**Seconda fase.** Prepara Ubuntu in WSL, installa Docker, compila ArduSub, scarica BlueOS e alla fine misura il PC ([sezione 3](#3-benchmark-del-pc)). Se WSL apre una finestra di benvenuto, chiudila.
 
-## 🛠 Installazione passo per passo
+<p align="center"><img src="/docs/windows/img/install_2.png" alt="Seconda fase: compilazione di ArduSub" width="88%"></p>
 
-<details>
-<summary><b>Preferisci scaricare il file invece di incollare la riga?</b></summary>
-<br>
-
-Apri [`install.bat`](/install.bat), premi **Download raw file** (la freccia in alto a destra) e fai doppio clic sul file. Se compare «PC protetto da Windows», scegli *Ulteriori informazioni* → *Esegui comunque*: il file non è firmato. Ogni programma che scarica ha una versione fissa e un'impronta SHA-256 controllata.
-</details>
-
-### Prima parte: i programmi
-
-Installa Git, Python 3.11, Cockpit e WSL, e mette le icone sul desktop. Questo è quello che devi vedere:
-
-<p align="center"><img src="/docs/windows/img/install_1.png" alt="La finestra di install.bat alla fine della prima parte: RESTART the PC now" width="85%"></p>
-
-Le righe `ok` erano già a posto, le righe `...` sono state installate adesso.
-
-<table>
-<tr>
-<td width="42%"><img src="/docs/windows/img/uac.png" alt="Windows chiede il permesso per Git"></td>
-<td>
-
-**Windows chiede il permesso tre volte:**
-
-1. *Git for Windows*
-2. *Dism Image Servicing Utility* (attiva WSL)
-3. *Windows installer* (installa WSL)
-
-Rispondi **Sì** a tutte. Il pulsante già selezionato è No, quindi attento all'Invio. Se ne perdi una, rilancia `install.bat`: riparte da dove era.
-
-</td>
-</tr>
-</table>
-
-### Il riavvio
-
-Quando leggi la riga gialla `RESTART the PC now`, riavvia. Dopo il login aspetta: la finestra si riapre da sola, anche dopo un paio di minuti.
-
-### Seconda parte: il software del ROV
-
-Prepara Ubuntu dentro WSL, installa Docker, compila ArduSub e scarica BlueOS. È la parte più lunga:
-
-<p align="center"><img src="/docs/windows/img/install_2.png" alt="La seconda parte dell'installazione mentre compila ArduSub" width="85%"></p>
-
-WSL può aprire una sua finestra di benvenuto: chiudila e basta. È finita quando leggi:
+L'installazione è completa quando compare:
 
 ```text
 [install] done. Double click "Vasca prove" (pool.bat) to fly; `pool.bat --test` checks everything by itself.
 ```
 
-### Con la scena 3D (NVIDIA RTX)
+Il simulatore è in `C:\Users\<utente>\underwater_ws`. Sul desktop ci sono tre icone: *Vasca prove*, *HIL Raspberry*, *Benchmark PC*. Se qualcosa si interrompe, rilancia `install.bat`: riprende dal punto in cui era.
 
-Da `%USERPROFILE%\underwater_ws`:
+**Isaac Sim (facoltativo).** Aggiunge la camera e la scena 3D:
 
-```bat
-install.bat -Isaac
+```powershell
+cd ~\underwater_ws
+.\install.bat -Isaac
 ```
 
-Aggiunge Isaac Sim 5.1, circa 30 GB. Si può fare anche dopo, sopra un'installazione già fatta.
+## 3. Benchmark del PC
 
-## ✅ Controlla che funzioni
-
-Apri il Prompt dei comandi:
-
-```bat
-cd %USERPROFILE%\underwater_ws
-pool.bat --test
+```powershell
+cd ~\underwater_ws
+.\bench.bat
 ```
 
-Accende tutto, configura BlueOS e il DVL, poi **fa volare il ROV da solo** per qualche minuto: si arma, scende, tiene la quota, tiene la posizione, trasla, gira, risale e si disarma. Alla fine devi leggere:
+Dura circa 3 minuti e gira anche alla fine dell'installazione. Misura il simulatore vero, con ArduSub, BlueOS e il DVL in funzione:
+
+- **real time:** la velocità rispetto al tempo reale (1.000x), i due secondi peggiori e gli stalli, cioè i ritardi oltre 0,1 s;
+- **reserve:** la velocità massima, senza il vincolo del tempo reale;
+- **Isaac:** i fotogrammi al secondo della camera, se Isaac Sim è installato.
+
+Il risultato è il livello peggiore tra le misure:
+
+| Risultato | Tempo reale | 2 s peggiori | Stalli al minuto | Riserva | Camera (30 fps) | Significato |
+|---|---|---|---|---|---|---|
+| `EXCELLENT` | ≥ 0,995x | ≥ 0,98x | 0 | ≥ 3x | ≥ 29,4 fps | tempo reale con ampio margine |
+| `GOOD` | ≥ 0,99x | ≥ 0,95x | ≤ 1 | ≥ 1,5x | ≥ 28,5 fps | tempo reale senza rallentamenti |
+| `AT THE LIMIT` | ≥ 0,97x | ≥ 0,80x | ≤ 6 | ≥ 1,15x | ≥ 24 fps | **minimo richiesto**: chiudi gli altri programmi |
+| `TOO SLOW` | | | | | | sotto il minimo: la simulazione rallenta |
+
+<p align="center"><img src="/docs/windows/img/bench.png" alt="Risultato del benchmark in una macchina virtuale" width="88%"></p>
+<p align="center"><sub>Esempio in una macchina virtuale con 4 core di un i7-9700K: <code>TOO SLOW</code>. La verifica della sezione 4 passa comunque 18/18, ma il pilotaggio non è fluido.</sub></p>
+
+Per confronto, lo stesso processore senza virtualizzazione, su Linux e senza BlueOS: tempo reale 1,000x, nessuno stallo, riserva 4,2x.
+
+Le soglie sono una nostra scelta e verranno riviste con le misure su più PC.
+
+## 4. Verifica
+
+```powershell
+cd ~\underwater_ws
+.\pool.bat --test
+```
+
+Avvia il sistema, configura BlueOS e il DVL ed esegue un volo automatico di circa 3 minuti: armamento, discesa, mantenimento di quota e posizione, traslazioni, rotazione, risalita, disarmo. Il risultato atteso è `18/18 checks passed` seguito da `PASSED`:
 
 ```text
   [ok] arm in MANUAL: armed
@@ -125,215 +117,231 @@ Accende tutto, configura BlueOS e il DVL, poi **fa volare il ROV da solo** per q
   [ok] POSHOLD holds position: 4.5 cm at most from where it was, over 10 s
   ...
 18/18 checks passed
-
-[pool] test result
-  [ok] up
-  [ok] restart-sitl
-  [ok] configure
-  [ok] status
-  [ok] smoke
-  [ok] physics still running
-[pool] PASSED: logs in C:\Users\...\underwater_ws\output\pool\test
+[pool] PASSED
 ```
 
-I numeri cambiano un po' a ogni volo. Contano `18/18` e `PASSED`.
+La riga `[FAIL] camera publishing` nella parte `status` è attesa, perché la prova gira senza Isaac Sim. I registri sono in `output\pool\test`.
 
-> [!NOTE]
-> Più in alto compare `[FAIL] camera publishing`. È normale: la prova gira senza Isaac, quindi nessuno manda la camera, e non conta come errore.
+## 5. Uso
 
-## 🎮 Vola
+**Avvio.** Doppio clic su *Vasca prove*, oppure:
 
-**Doppio clic su *Vasca prove*** (oppure `pool.bat`). Si aprono una finestra nera con i numeri della simulazione e Cockpit. Lascia aperta la finestra nera: è il simulatore.
+```powershell
+cd ~\underwater_ws
+.\pool.bat
+```
+
+Si aprono la finestra del simulatore e Cockpit. La finestra del simulatore deve restare aperta. Ogni 2 secondi stampa lo stato:
 
 ```text
-link: 399 Hz, rtf 0.999, 2 resent, 0 missed, 0 SITL restarts, 0 stalls, step p50 0.741 ms
+link: 400 Hz, rtf 1.000, 0 resent, 0 missed, 0 SITL restarts, 0 stalls, step p50 0.494 ms
 ```
 
-`rtf` è la velocità: **1.000 è il tempo reale**. Se resta sotto 0.95, il PC non ce la fa.
+`rtf` è la velocità rispetto al tempo reale. Valori stabilmente sotto 0.97 indicano un PC sotto il minimo.
 
-**Solo la prima volta**, di' a Cockpit dov'è il ROV: *Settings → General → Global vehicle address* = `127.0.0.1`. Se il firewall chiede di Cockpit, premi **Consenti**: serve al video.
+**Cockpit.** Al primo avvio imposta *Settings → General → Global vehicle address* su `127.0.0.1`. Se il firewall di Windows chiede di Cockpit, premi **Consenti**.
 
-**Poi:** collega il gamepad, arma, scendi.
+**Modalità di volo.**
 
-| Modo | Cosa fa |
+| Modalità | Comportamento |
 |---|---|
-| `MANUAL` | comandi diretti, nessun aiuto |
-| `STABILIZE` | tiene l'assetto e la prua |
-| `ALT_HOLD` (*depth hold*) | tiene anche la profondità |
-| `POSHOLD` | tiene anche la posizione, grazie al DVL: molla gli stick e sta fermo |
+| `MANUAL` | comandi diretti ai propulsori |
+| `STABILIZE` | mantiene assetto e prua |
+| `ALT_HOLD` | mantiene anche la profondità |
+| `POSHOLD` | mantiene anche la posizione orizzontale, con il DVL |
 
-**Le altre pagine**, mentre il simulatore gira:
+**Pagine web**, con il simulatore in funzione:
 
-| Indirizzo | Cosa |
+| Indirizzo | Contenuto |
 |---|---|
-| <http://localhost> | BlueOS, come sul ROV vero |
-| <http://localhost:9001> | il DVL, con la traccia sulla mappa |
-| <http://localhost:8889/rov> | la camera di bordo (con Isaac) |
+| <http://localhost> | BlueOS |
+| <http://localhost:9001> | estensione DVL |
+| <http://localhost:8889/rov> | camera di bordo (solo con Isaac Sim) |
 
-**Per fermare:** <kbd>Ctrl</kbd> + <kbd>C</kbd> nella finestra nera.
+**Arresto.** <kbd>Ctrl</kbd> + <kbd>C</kbd> nella finestra del simulatore.
 
-## 🌊 Cambia il mondo
+## 6. Scenari e disturbi
 
-Le opzioni si combinano: `pool.bat --preset turbid --preset strong`.
+Si scelgono all'avvio e si combinano tra loro:
 
-| Comando | Effetto |
-|---|---|
-| `pool.bat --preset light` | corrente leggera, 0,10 m/s |
-| `pool.bat --preset strong` | corrente forte, 0,40 m/s |
-| `pool.bat --preset gusty` | corrente a raffiche, 0,25 ± 0,08 m/s |
-| `pool.bat --preset pool10` | vasca piccola, 10 × 10 m |
-| `pool.bat --preset gate30` | mare aperto con un portone sommerso, 30 m d'acqua |
-| `pool.bat --preset turbid` | acqua torbida, si vede fino a circa 6 m (Isaac) |
-| `pool.bat --preset murky` | acqua molto torbida, circa 2,5 m (Isaac) |
-| `pool.bat --gui` | apre la finestra 3D di Isaac (Isaac) |
-| `pool.bat --view chase` | camera alle spalle del ROV (Isaac) |
-
-<p align="center"><img src="/docs/windows/img/acqua.jpg" alt="La stessa vista con acqua limpida, turbid e murky" width="100%"><br><em>La stessa vista: limpida, <code>turbid</code>, <code>murky</code>. Immagini rese con Isaac su Linux, da questo stesso codice.</em></p>
-
-**Mentre voli**, da un secondo Prompt dei comandi nella cartella del repo:
-
-```bat
-set PY=%LOCALAPPDATA%\uw\env\Scripts\python.exe
-%PY% sim\tools\simctl.py current --speed 0.3 --dir 90 --ramp 3
-%PY% sim\tools\simctl.py still --ramp 2
-%PY% sim\tools\simctl.py stream --rate 5
+```powershell
+.\pool.bat --preset strong --preset turbid
 ```
 
-In ordine: accende una corrente, ferma l'acqua, mostra la posizione vera del ROV. Prova ad accendere la corrente in `POSHOLD`. Il resto è in [docs/pool.md](/docs/pool.md).
+| Opzione | Scenario | Isaac Sim |
+|---|---|---|
+| `--preset light` | corrente uniforme, 0,10 m/s | non serve |
+| `--preset strong` | corrente uniforme, 0,40 m/s | non serve |
+| `--preset gusty` | corrente a raffiche, 0,25 ± 0,08 m/s | non serve |
+| `--preset pool10` | vasca 10 × 10 m invece di 50 × 25 m | non serve |
+| `--preset gate30` | mare aperto, 30 m di profondità, paratoia sommersa con corrente propria | non serve |
+| `--preset turbid` | acqua torbida, visibilità circa 5,8 m | serve |
+| `--preset murky` | acqua molto torbida, visibilità circa 2,5 m | serve |
+| `--gui` | finestra 3D di Isaac Sim | serve |
+| `--view chase` | camera esterna dietro il veicolo | serve |
 
-## 🍓 HIL con la Raspberry Pi
+<p align="center"><img src="/docs/windows/img/acqua.jpg" alt="Acqua limpida, turbid e murky" width="100%"></p>
+<p align="center"><sub>Da sinistra: acqua limpida, <code>turbid</code>, <code>murky</code>. Immagini di Isaac Sim, calcolate su Linux con lo stesso codice.</sub></p>
 
-ArduSub gira sulla **Raspberry Pi 5** con BlueOS, e il PC simula il ROV attorno a lei. Serve un cavo di rete diretto tra i due.
+**Durante la simulazione**, da un secondo terminale in `~\underwater_ws`.
 
-```bat
-hil.bat setup     :: una volta: indirizzo del cavo, firewall, chiave SSH (chiede la password della Pi)
-hil.bat check     :: cosa manca
-hil.bat           :: avvia. È anche l'icona "HIL Raspberry"
-hil.bat smoke     :: da una seconda finestra: controlla la Pi. Atteso: 11/11 passed
-hil.bat fly       :: da una seconda finestra: volo automatico. Atteso: 13/13 checks passed
+Corrente di 0,3 m/s a 90°, raggiunta in 3 s:
+
+```powershell
+.\sim.bat current --speed 0.3 --dir 90 --ramp 3
+```
+
+Acqua di nuovo ferma:
+
+```powershell
+.\sim.bat still --ramp 2
+```
+
+Posizione e velocità vere del veicolo, 5 volte al secondo:
+
+```powershell
+.\sim.bat stream --rate 5
+```
+
+Modelli, parametri e misure: [docs/pool.md](/docs/pool.md).
+
+## 7. Hardware-in-the-loop
+
+ArduSub gira su una Raspberry Pi 5 con BlueOS, collegata al PC con un cavo di rete. Il PC calcola la fisica. La preparazione della Pi è in [docs/HIL_PI.md](/docs/HIL_PI.md).
+
+Configurazione di rete, firewall e chiave SSH, una volta sola:
+
+```powershell
+.\hil.bat setup
+```
+
+Avvio, oppure icona *HIL Raspberry*:
+
+```powershell
+.\hil.bat
+```
+
+Controllo della Pi, da un secondo terminale. Atteso: `11/11 passed`.
+
+```powershell
+.\hil.bat smoke
+```
+
+Volo automatico, da un secondo terminale. Atteso: `13/13 checks passed`.
+
+```powershell
+.\hil.bat fly
 ```
 
 > [!WARNING]
-> `hil.bat fly` **arma il veicolo**. Usalo solo con una Pi da banco, mai con una Pi collegata a motori veri.
+> `hil.bat fly` arma l'autopilota. Usalo solo con una Pi da banco, mai con una Pi collegata a propulsori reali.
 
-Come si prepara la Pi: [docs/HIL_PI.md](/docs/HIL_PI.md).
+## 8. Problemi noti
 
-## 🗺 Com'è fatto
+Il primo controllo da fare elenca ciò che manca, senza modificare nulla:
+
+```powershell
+cd ~\underwater_ws
+.\pool.bat --check
+```
+
+**Installazione**
+
+| Sintomo | Causa | Soluzione |
+|---|---|---|
+| `STOP  virtualization is off` | virtualizzazione disattivata | attiva Intel VT-x o AMD SVM nel BIOS, poi rilancia `install.bat` |
+| `STOP  Windows 10 build ...` | mancano aggiornamenti | esegui Windows Update, poi rilancia |
+| `STOP` dopo una richiesta di permesso | risposta No, o richiesta scaduta | rilancia e rispondi Sì |
+| `the download of ... is not the expected file` | download interrotto o modificato da un proxy | rilancia; se si ripete, cambia rete |
+| dopo il riavvio non riparte | avvio ritardato dei programmi al login | attendi 3 minuti, poi lancia `install.bat` in `~\underwater_ws` |
+| «PC protetto da Windows» | file scaricato dal browser e non firmato | *Ulteriori informazioni*, *Esegui comunque* |
+
+Registro completo: `%LOCALAPPDATA%\uw\install.log`.
+
+**Avvio**
+
+| Sintomo | Causa | Soluzione |
+|---|---|---|
+| porta 80 o 8000 occupata | un altro server web, spesso IIS | `pool.bat` indica il programma: chiudilo e rilancia |
+| `WSL picked the network ...` | WSL usa la stessa rete dei container | riavvia Windows |
+| `nessun ambiente Isaac ... parto senza Isaac` | Isaac Sim non è installato | nessuna azione: è il comportamento previsto |
+
+**Uso**
+
+| Sintomo | Causa | Soluzione |
+|---|---|---|
+| Cockpit non si collega | indirizzo del veicolo errato | *Settings → General → Global vehicle address*: `127.0.0.1` |
+| il veicolo si disarma dopo 3 s | Cockpit non invia il joystick quando perde il focus | abilita in Cockpit l'invio del joystick senza focus |
+| `POSHOLD` rifiutato al primo avvio | l'EKF non ha ancora una posizione | attendi un minuto e riprova |
+| nessuna immagine in Cockpit | Isaac Sim assente, o ancora in avvio | senza Isaac Sim è normale; al primo avvio compila gli shader per alcuni minuti |
+| `All available video stream IPs are being blocked` | Cockpit ha memorizzato un indirizzo non più valido | *Close*; se persiste, *Settings → Video*, svuota *Allowed WebRTC remote IP Addresses* |
+| simulazione rallentata | PC sotto il minimo, o alimentato a batteria | `bench.bat`; chiudi gli altri programmi, collega l'alimentatore |
+
+Per altri problemi apri una [issue](https://github.com/sjckness/underwater_ws/issues) e allega `install.log` e `output\pool\test`. I file contengono il nome utente e i percorsi del PC: controllali prima di pubblicarli.
+
+## 9. Architettura
 
 ```mermaid
 flowchart LR
-    subgraph W["🪟 Windows"]
-        P["Fisica del ROV<br/>400 passi al secondo"]
-        I["Isaac Sim<br/>scena 3D e camera<br/>(solo con RTX)"]
-        C["Cockpit<br/>e gamepad"]
+    subgraph W["Windows"]
+        P["Fisica del veicolo<br/>400 Hz"]
+        I["Isaac Sim<br/>(facoltativo)"]
+        C["Cockpit"]
     end
-    subgraph L["🐧 WSL2 + Docker"]
-        S["ArduSub<br/>l'autopilota"]
-        B["BlueOS"]
+    subgraph L["WSL2, Docker"]
+        S["ArduSub SITL"]
         D["Estensione DVL"]
-        M["Server video"]
+        B["BlueOS"]
+        M["mediamtx"]
     end
-    P <-->|"motori ⇄ sensori"| S
-    P -->|"DVL simulato"| D
+    P <-->|"PWM, sensori"| S
+    P -->|"A50 emulato"| D
     S <-->|MAVLink| B
-    D -->|velocità| B
-    I -.->|video| M
-    M -.-> B
-    B <--> C
+    D -->|"velocità"| B
+    I -.->|RTSP| M
+    M -.->|video| B
+    B <-->|"MAVLink, WebRTC"| C
 ```
 
-## 🐛 Bug classici
-
-Prima mossa, sempre: `pool.bat --check`. Dice cosa manca e non cambia niente.
-
-<details>
-<summary><b>Durante l'installazione</b></summary>
-<br>
-
-| Cosa vedi | Perché | Cosa fare |
-|---|---|---|
-| `STOP virtualization is off` | è spenta nel BIOS | accendi *Intel VT-x* o *AMD SVM* nel BIOS, poi rilancia `install.bat` |
-| `STOP Windows 10 build ...` | mancano aggiornamenti | Windows Update, poi rilancia |
-| `download non riuscito` o `is not the expected file` | rete caduta, o un proxy che cambia i file | rilancia `install.bat` |
-| una riga `STOP` dopo un permesso | hai risposto No, o la richiesta è scaduta | rilancia e rispondi Sì |
-| dopo il riavvio non succede niente | Windows fa partire tardi i programmi al login | aspetta 3 minuti, poi doppio clic su `install.bat` in `%USERPROFILE%\underwater_ws` |
-| `the WSL part did not finish` | di solito la rete, durante i download | rilancia: riprende da lì |
-
-Il registro completo è in `%LOCALAPPDATA%\uw\install.log`.
-</details>
-
-<details>
-<summary><b>All'avvio</b></summary>
-<br>
-
-| Cosa vedi | Perché | Cosa fare |
-|---|---|---|
-| una porta occupata (80, 8000, ...) | un altro programma la usa, spesso IIS o un server web | `pool.bat` dice quale: chiudilo e rilancia |
-| `WSL picked the network ...` | WSL ha scelto la stessa rete dei container | riavvia Windows: ne sceglie un'altra |
-| `nessun ambiente Isaac ... parto senza Isaac` | non è un errore | è così su ogni PC senza Isaac |
-| il DVL non risponde su Windows 10 | hai lanciato `run_pool.bat` invece di `pool.bat`, o manca la regola del firewall | `pool.bat --check`, poi `pool.bat` |
-</details>
-
-<details>
-<summary><b>In volo</b></summary>
-<br>
-
-| Cosa vedi | Perché | Cosa fare |
-|---|---|---|
-| Cockpit non trova il ROV | indirizzo sbagliato | *Settings → General → Global vehicle address* = `127.0.0.1` |
-| il ROV si disarma dopo 3 secondi | Cockpit ha perso il focus e non manda più gli stick | attiva l'opzione che continua a mandare il joystick senza focus |
-| `POSHOLD` rifiutato al primissimo avvio | ArduSub non ha ancora una posizione | aspetta un minuto e riprova |
-| nessun video, la rotella gira | senza Isaac non c'è la camera | normale; con Isaac, il primo avvio compila per diversi minuti |
-| `All available video stream IPs are being blocked` | Cockpit ricorda un indirizzo vecchio | *Close*. Se non basta: *Settings → Video*, svuota *Allowed WebRTC remote IP Addresses* |
-| tutto al rallentatore | il PC è al limite (`rtf` sotto 0.95) | chiudi gli altri programmi; sul portatile, attacca la corrente |
-</details>
-
-Non è in elenco? Apri una [issue](https://github.com/sjckness/underwater_ws/issues) con `install.log` e la cartella `output\pool\test`. Dentro ci sono il nome del tuo utente e i percorsi del PC: guardali prima di pubblicarli. La guida lunga è in [deploy/hil/windows/pool/README.md](/deploy/hil/windows/pool/README.md).
-
-## 🔄 Aggiornare e togliere
-
-**Aggiornare:**
-
-```bat
-cd %USERPROFILE%\underwater_ws
-git pull
-install.bat
-```
-
-**Togliere tutto:**
-
-1. `wsl --unregister Ubuntu-24.04`. **Cancella tutta quella Ubuntu**: non farlo se la usavi già per altro.
-2. Elimina `%USERPROFILE%\underwater_ws`, `%LOCALAPPDATA%\uw` e le icone sul desktop.
-3. Disinstalla Cockpit, Git e Python 3.11 da *Impostazioni → App*, se non ti servono.
-
-## 🔬 Cosa è provato davvero
-
-| | Stato |
+| File | Funzione |
 |---|---|
-| Windows 11, installazione da zero da GitHub e prova automatica 18/18 | ✅ in una macchina virtuale, dicembre 2026 |
-| Cockpit: telemetria, e video con un'immagine di prova | ✅ nella stessa macchina |
-| HIL con una Raspberry Pi simulata: `fly` 13/13, `smoke` 11/11 | ✅ nella stessa macchina |
-| Windows 10 | 🟡 provata solo la sua rete (NAT), dentro Windows 11 |
-| Isaac Sim su Windows con questo installer | 🟡 da provare; su Linux gira a 30 fps con una RTX 3080 |
-| HIL da Windows con una Raspberry Pi vera | 🟡 da provare |
+| `install.bat` | installazione e ripresa dopo un'interruzione |
+| `bench.bat` | benchmark del PC |
+| `pool.bat` | simulatore; `--test` verifica, `--check` diagnosi |
+| `sim.bat` | comandi al simulatore in funzione |
+| `hil.bat` | hardware-in-the-loop con la Raspberry Pi |
 
-## 📜 Licenza e crediti
+Installazione manuale e dettagli di rete: [deploy/hil/windows/pool/README.md](/deploy/hil/windows/pool/README.md). Sonar, dataset, ROS 2 e veicolo reale: [README generale](/README.md).
 
-Il codice è rilasciato con licenza [Apache 2.0](/LICENSE). I programmi che l'installer scarica restano con la loro: [ArduPilot](https://github.com/ArduPilot/ardupilot) (GPL-3.0), [BlueOS](https://github.com/bluerobotics/BlueOS) e [Cockpit](https://github.com/bluerobotics/cockpit) (AGPL-3.0 o commerciale), [mediamtx](https://github.com/bluenviron/mediamtx) (MIT), NVIDIA Isaac Sim (licenza NVIDIA).
+## 10. Aggiornamento e rimozione
 
-<details>
-<summary>Modelli 3D nelle immagini</summary>
-<br>
+Aggiornamento:
 
-Il BlueROV2 viene da [BlueSim](https://github.com/bluerobotics/bluesim) di Blue Robotics (GPL-2.0). Gli oggetti, convertiti e riscalati:
+```powershell
+cd ~\underwater_ws
+git pull
+.\install.bat
+```
 
-- [Soccer Ball](https://sketchfab.com/3d-models/46c91864ef384158b0078e20bdbfe3e9) e [Backpack](https://sketchfab.com/3d-models/5655596f9efe47deb09df57a79b44e04) di typhomnt, CC-BY-4.0
-- [Bike](https://sketchfab.com/3d-models/f256203558c24ea09385a861b917c75a) di krichwow, CC-BY-4.0
-- [Water Bottle](https://sketchfab.com/3d-models/c002e2aa017d49ae8e6dbd295cca3914) di Microsoft, CC-BY-4.0
-- [Canoe](https://sketchfab.com/3d-models/b2e32f87f5cc4d728404a62d6000f9ae) di BoatUS Foundation, CC-BY-4.0
-- [Deep Diver](https://sketchfab.com/3d-models/a429a832e99641c4ad1d0bdd74d70fde) di Miguelangelo Rosario, CC-BY-4.0
-- [Week 15 - Luggage Bake V2](https://sketchfab.com/3d-models/cd4dba634164441f850f42933885ea71) di KoteTheCat, CC-BY-4.0
-- [Plastic Monobloc Chair 01](https://polyhaven.com/a/plastic_monobloc_chair_01) di Kuutti Siitonen, CC0
-</details>
+Rimozione:
 
-Il resto del progetto (sonar, dataset, ROS 2, il ROV vero) è nel [README generale](/README.md).
+1. `wsl --unregister Ubuntu-24.04`. Elimina l'intera distribuzione, compresi eventuali altri dati al suo interno.
+2. Elimina le cartelle `%USERPROFILE%\underwater_ws` e `%LOCALAPPDATA%\uw` e le icone sul desktop.
+3. Disinstalla Cockpit, Git e Python 3.11 da *Impostazioni → App*, se non servono ad altro.
+
+## 11. Stato delle prove
+
+| Configurazione | Stato |
+|---|---|
+| Windows 11, installazione da zero da GitHub, verifica 18/18 | provata in macchina virtuale, dicembre 2026 |
+| Cockpit, telemetria e video (immagine di prova) | provato nella stessa macchina |
+| HIL con Raspberry Pi simulata: `fly` 13/13, `smoke` 11/11 | provato nella stessa macchina |
+| Windows 10 | da provare; provata solo la sua configurazione di rete (NAT) su Windows 11 |
+| Isaac Sim installato con `install.bat -Isaac` | da provare; su Linux 30 fps con una RTX 3080 |
+| HIL da Windows con Raspberry Pi reale | da provare |
+
+## 12. Licenza e crediti
+
+Codice: [Apache License 2.0](/LICENSE). I componenti scaricati dall'installer mantengono la propria licenza: [ArduPilot](https://github.com/ArduPilot/ardupilot) (GPL-3.0), [BlueOS](https://github.com/bluerobotics/BlueOS) e [Cockpit](https://github.com/bluerobotics/cockpit) (AGPL-3.0 o commerciale), [mediamtx](https://github.com/bluenviron/mediamtx) (MIT), NVIDIA Isaac Sim (licenza NVIDIA).
+
+Modelli 3D nelle immagini, convertiti e riscalati: BlueROV2 da [BlueSim](https://github.com/bluerobotics/bluesim), Blue Robotics (GPL-2.0); [Soccer Ball](https://sketchfab.com/3d-models/46c91864ef384158b0078e20bdbfe3e9) e [Backpack](https://sketchfab.com/3d-models/5655596f9efe47deb09df57a79b44e04), typhomnt (CC-BY-4.0); [Bike](https://sketchfab.com/3d-models/f256203558c24ea09385a861b917c75a), krichwow (CC-BY-4.0); [Water Bottle](https://sketchfab.com/3d-models/c002e2aa017d49ae8e6dbd295cca3914), Microsoft (CC-BY-4.0); [Canoe](https://sketchfab.com/3d-models/b2e32f87f5cc4d728404a62d6000f9ae), BoatUS Foundation (CC-BY-4.0); [Deep Diver](https://sketchfab.com/3d-models/a429a832e99641c4ad1d0bdd74d70fde), Miguelangelo Rosario (CC-BY-4.0); [Week 15 - Luggage Bake V2](https://sketchfab.com/3d-models/cd4dba634164441f850f42933885ea71), KoteTheCat (CC-BY-4.0); [Plastic Monobloc Chair 01](https://polyhaven.com/a/plastic_monobloc_chair_01), Kuutti Siitonen (CC0).

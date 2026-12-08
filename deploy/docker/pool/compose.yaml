@@ -69,6 +69,7 @@ services:
       PARAM_FILES: ${SITL_PARAM_FILES:-/opt/ardupilot/default_params/sub-6dof.parm,/params/pool.parm}
       WIPE: ${SITL_WIPE:-0}
       HOME_LOC: ${HOME_LOC:-45.0703,7.6869,0,0}
+      SPEEDUP: ${SITL_SPEEDUP:-1}                   # 1 = real time; more only for `pool.bat --bench`
     # a second MAVLink output for the local tools (sim/tools/pool_smoke.py, a QGC on the sim host)
     command: ["--serial1", "udpclient:127.0.0.1:14560"]
     volumes:
