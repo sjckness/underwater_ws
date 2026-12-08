@@ -4,16 +4,24 @@
   <img src="https://img.shields.io/badge/Windows-11_%7C_10-0078D4?style=flat-square" alt="Windows 11 e 10">
   <img src="https://img.shields.io/badge/ArduSub-4.5.7-444?style=flat-square" alt="ArduSub 4.5.7">
   <img src="https://img.shields.io/badge/BlueOS-1.5.0--beta.43-444?style=flat-square" alt="BlueOS 1.5.0-beta.43">
-  <img src="https://img.shields.io/badge/Isaac_Sim-5.1_(facoltativo)-76B900?style=flat-square" alt="Isaac Sim 5.1, facoltativo">
+  <img src="https://img.shields.io/badge/Isaac_Sim-5.1-76B900?style=flat-square" alt="Isaac Sim 5.1">
   <a href="/LICENSE"><img src="https://img.shields.io/badge/licenza-Apache_2.0-444?style=flat-square" alt="Licenza Apache 2.0"></a>
 </p>
 
-# Simulatore di BlueROV2 per Windows
+# Simulatore di BlueROV2 Heavy
 
 Simulatore software-in-the-loop e hardware-in-the-loop di un BlueROV2 Heavy, per ricerca su controllo, navigazione e percezione subacquea.
 
-- **Simulati:** la dinamica a 6 gradi di libertà (modello di Fossen), gli 8 propulsori, la corrente, il DVL Water Linked A50 e, con Isaac Sim, la camera con la torbidità dell'acqua.
+- **Simulati:** la dinamica a 6 gradi di libertà (modello di Fossen), gli 8 propulsori, la corrente, il DVL Water Linked A50 e la camera di bordo con la torbidità dell'acqua (Isaac Sim).
 - **Reali:** ArduSub, BlueOS, l'estensione DVL e Cockpit, gli stessi programmi usati sul veicolo.
+
+> [!IMPORTANT]
+> **Per usare il simulatore serve Isaac Sim, quindi una GPU NVIDIA RTX.** Senza Isaac Sim non c'è la camera: non si vede la vasca e non si può pilotare. L'installazione senza Isaac Sim ha senso solo per verifiche automatiche, prove dell'autopilota e hardware-in-the-loop.
+
+| Con Isaac Sim | Senza Isaac Sim |
+|---|---|
+| <img src="/docs/windows/img/camera.jpg" alt="Camera di bordo simulata da Isaac Sim"> | <img src="/docs/windows/img/cockpit_strumenti.png" alt="Cockpit senza video: solo gli strumenti"> |
+| Camera di bordo, trasmessa in Cockpit. Immagine calcolata su Linux con lo stesso codice. | Cockpit su Windows: solo prua, assetto e telemetria, nessuna immagine. |
 
 | | |
 |---|---|
@@ -28,11 +36,11 @@ Simulatore software-in-the-loop e hardware-in-the-loop di un BlueROV2 Heavy, per
 |---|---|---|
 | Sistema | Windows 11, oppure Windows 10 build 19044.2311 / 19045.2311 o successiva | `winver` |
 | Virtualizzazione | attiva nel BIOS (Intel VT-x o AMD SVM) | Gestione attività, *Prestazioni*, *CPU* |
-| Spazio su disco | 15 GB; altri 30 GB con Isaac Sim | |
+| GPU | **NVIDIA RTX con almeno 8 GB** | `nvidia-smi` |
+| Spazio su disco | 45 GB, di cui 30 per Isaac Sim | |
 | Utente | con diritti di amministratore | |
-| GPU | nessuna; NVIDIA RTX con almeno 8 GB solo per Isaac Sim | `nvidia-smi` |
 
-Senza Isaac Sim funziona tutto tranne la camera e la scena 3D.
+Senza Isaac Sim bastano 15 GB e qualsiasi GPU, con i limiti indicati sopra.
 
 ## 2. Installazione
 
@@ -40,10 +48,12 @@ Apri **Terminale** (su Windows 10: **PowerShell**), non come amministratore, e i
 
 ```powershell
 curl.exe -LO https://raw.githubusercontent.com/sjckness/underwater_ws/windows11/install.bat
-.\install.bat
+.\install.bat -Isaac
 ```
 
-**Prima fase.** Installa Git, Python 3.11, Cockpit e WSL. Windows chiede il permesso tre volte: *Git for Windows*, *Dism Image Servicing Utility*, *Windows installer*. Rispondi sempre **Sì**.
+Per l'installazione senza Isaac Sim, togli `-Isaac`. Si può aggiungere in seguito, con lo stesso comando dalla cartella `~\underwater_ws`.
+
+**Prima fase.** Installa Git, Python 3.11, Cockpit, Isaac Sim (il download più lungo) e WSL. Windows chiede il permesso tre volte: *Git for Windows*, *Dism Image Servicing Utility*, *Windows installer*. Rispondi sempre **Sì**.
 
 <p align="center"><img src="/docs/windows/img/uac.png" alt="Richiesta di permesso di Windows per Git" width="38%"></p>
 
@@ -64,13 +74,6 @@ L'installazione è completa quando compare:
 ```
 
 Il simulatore è in `C:\Users\<utente>\underwater_ws`. Sul desktop ci sono tre icone: *Vasca prove*, *HIL Raspberry*, *Benchmark PC*. Se qualcosa si interrompe, rilancia `install.bat`: riprende dal punto in cui era.
-
-**Isaac Sim (facoltativo).** Aggiunge la camera e la scena 3D:
-
-```powershell
-cd ~\underwater_ws
-.\install.bat -Isaac
-```
 
 ## 3. Benchmark del PC
 
@@ -110,17 +113,13 @@ cd ~\underwater_ws
 
 Avvia il sistema, configura BlueOS e il DVL ed esegue un volo automatico di circa 3 minuti: armamento, discesa, mantenimento di quota e posizione, traslazioni, rotazione, risalita, disarmo. Il risultato atteso è `18/18 checks passed` seguito da `PASSED`:
 
+<p align="center"><img src="/docs/windows/img/test.png" alt="Volo automatico: 18 controlli su 18 superati" width="88%"></p>
+
 ```text
-  [ok] arm in MANUAL: armed
-  [ok] dive: depth 0.12 -> 1.50 m
-  [ok] ALT_HOLD holds depth: 1.0 cm peak to peak over 8 s, after 8 s to settle
-  [ok] POSHOLD holds position: 4.5 cm at most from where it was, over 10 s
-  ...
-18/18 checks passed
-[pool] PASSED
+[pool] PASSED: logs in C:\Users\...\underwater_ws\output\pool\test
 ```
 
-La riga `[FAIL] camera publishing` nella parte `status` è attesa, perché la prova gira senza Isaac Sim. I registri sono in `output\pool\test`.
+La riga `[FAIL] camera publishing` nella parte `status` è attesa, perché questa prova gira sempre senza Isaac Sim. Non controlla quindi la camera: quella si verifica avviando il simulatore e aprendo <http://localhost:8889/rov>. I registri sono in `output\pool\test`.
 
 ## 5. Uso
 
@@ -131,15 +130,26 @@ cd ~\underwater_ws
 .\pool.bat
 ```
 
-Si aprono la finestra del simulatore e Cockpit. La finestra del simulatore deve restare aperta. Ogni 2 secondi stampa lo stato:
+Si aprono la finestra del simulatore e Cockpit. La finestra del simulatore deve restare aperta. Al primo avvio Isaac Sim compila gli shader per alcuni minuti, e l'immagine arriva solo dopo. Ogni 10 secondi il registro `output\pool\run.log` riporta lo stato. I valori di riferimento sono 30 fps, 400 packets/s e 0 stalls:
 
 ```text
-link: 400 Hz, rtf 1.000, 0 resent, 0 missed, 0 SITL restarts, 0 stalls, step p50 0.494 ms
+30.0 fps (render 7.1, water 1.6, loop 9.6 ms); physics 400 packets/s, sim t 60.0 s, 0 stalls; ...
 ```
 
-`rtf` è la velocità rispetto al tempo reale. Valori stabilmente sotto 0.97 indicano un PC sotto il minimo.
+Per vedere anche la scena dall'esterno, in una finestra 3D:
 
-**Cockpit.** Al primo avvio imposta *Settings → General → Global vehicle address* su `127.0.0.1`. Se il firewall di Windows chiede di Cockpit, premi **Consenti**.
+```powershell
+.\pool.bat --gui
+```
+
+**Cockpit.** Al primo avvio:
+
+1. chiudi le due finestre di benvenuto con *Don't show again*;
+2. apri il menu a sinistra, *Settings*, *General*;
+3. in *Vehicle network connection (global address)* scrivi `127.0.0.1` e premi **Apply**. Sotto *MAVLink2REST URI* deve comparire `Status: connected`;
+4. se il firewall di Windows chiede di Cockpit, premi **Consenti**: serve al video.
+
+<p align="center"><img src="/docs/windows/img/cockpit_indirizzo.png" alt="Cockpit collegato al veicolo simulato: Status connected" width="88%"></p>
 
 **Modalità di volo.**
 
@@ -156,7 +166,7 @@ link: 400 Hz, rtf 1.000, 0 resent, 0 missed, 0 SITL restarts, 0 stalls, step p50
 |---|---|
 | <http://localhost> | BlueOS |
 | <http://localhost:9001> | estensione DVL |
-| <http://localhost:8889/rov> | camera di bordo (solo con Isaac Sim) |
+| <http://localhost:8889/rov> | camera di bordo |
 
 **Arresto.** <kbd>Ctrl</kbd> + <kbd>C</kbd> nella finestra del simulatore.
 
@@ -168,17 +178,17 @@ Si scelgono all'avvio e si combinano tra loro:
 .\pool.bat --preset strong --preset turbid
 ```
 
-| Opzione | Scenario | Isaac Sim |
-|---|---|---|
-| `--preset light` | corrente uniforme, 0,10 m/s | non serve |
-| `--preset strong` | corrente uniforme, 0,40 m/s | non serve |
-| `--preset gusty` | corrente a raffiche, 0,25 ± 0,08 m/s | non serve |
-| `--preset pool10` | vasca 10 × 10 m invece di 50 × 25 m | non serve |
-| `--preset gate30` | mare aperto, 30 m di profondità, paratoia sommersa con corrente propria | non serve |
-| `--preset turbid` | acqua torbida, visibilità circa 5,8 m | serve |
-| `--preset murky` | acqua molto torbida, visibilità circa 2,5 m | serve |
-| `--gui` | finestra 3D di Isaac Sim | serve |
-| `--view chase` | camera esterna dietro il veicolo | serve |
+| Opzione | Scenario |
+|---|---|
+| `--preset light` | corrente uniforme, 0,10 m/s |
+| `--preset strong` | corrente uniforme, 0,40 m/s |
+| `--preset gusty` | corrente a raffiche, 0,25 ± 0,08 m/s |
+| `--preset pool10` | vasca 10 × 10 m invece di 50 × 25 m |
+| `--preset gate30` | mare aperto, 30 m di profondità, paratoia sommersa con corrente propria |
+| `--preset turbid` | acqua torbida, visibilità circa 5,8 m |
+| `--preset murky` | acqua molto torbida, visibilità circa 2,5 m |
+| `--gui` | finestra 3D di Isaac Sim |
+| `--view chase` | camera esterna dietro il veicolo |
 
 <p align="center"><img src="/docs/windows/img/acqua.jpg" alt="Acqua limpida, turbid e murky" width="100%"></p>
 <p align="center"><sub>Da sinistra: acqua limpida, <code>turbid</code>, <code>murky</code>. Immagini di Isaac Sim, calcolate su Linux con lo stesso codice.</sub></p>
@@ -264,16 +274,16 @@ Registro completo: `%LOCALAPPDATA%\uw\install.log`.
 |---|---|---|
 | porta 80 o 8000 occupata | un altro server web, spesso IIS | `pool.bat` indica il programma: chiudilo e rilancia |
 | `WSL picked the network ...` | WSL usa la stessa rete dei container | riavvia Windows |
-| `nessun ambiente Isaac ... parto senza Isaac` | Isaac Sim non è installato | nessuna azione: è il comportamento previsto |
+| `nessun ambiente Isaac ... parto senza Isaac` | Isaac Sim non è installato: mancherà la camera | `install.bat -Isaac` |
 
 **Uso**
 
 | Sintomo | Causa | Soluzione |
 |---|---|---|
-| Cockpit non si collega | indirizzo del veicolo errato | *Settings → General → Global vehicle address*: `127.0.0.1` |
+| Cockpit non si collega | indirizzo del veicolo errato | *Settings*, *General*, *Vehicle network connection*: `127.0.0.1`, poi *Apply* |
 | il veicolo si disarma dopo 3 s | Cockpit non invia il joystick quando perde il focus | abilita in Cockpit l'invio del joystick senza focus |
 | `POSHOLD` rifiutato al primo avvio | l'EKF non ha ancora una posizione | attendi un minuto e riprova |
-| nessuna immagine in Cockpit | Isaac Sim assente, o ancora in avvio | senza Isaac Sim è normale; al primo avvio compila gli shader per alcuni minuti |
+| nessuna immagine in Cockpit | Isaac Sim non installato, o primo avvio in corso | installa con `install.bat -Isaac`; al primo avvio attendi la compilazione degli shader |
 | `All available video stream IPs are being blocked` | Cockpit ha memorizzato un indirizzo non più valido | *Close*; se persiste, *Settings → Video*, svuota *Allowed WebRTC remote IP Addresses* |
 | simulazione rallentata | PC sotto il minimo, o alimentato a batteria | `bench.bat`; chiudi gli altri programmi, collega l'alimentatore |
 
@@ -285,7 +295,7 @@ Per altri problemi apri una [issue](https://github.com/sjckness/underwater_ws/is
 flowchart LR
     subgraph W["Windows"]
         P["Fisica del veicolo<br/>400 Hz"]
-        I["Isaac Sim<br/>(facoltativo)"]
+        I["Isaac Sim<br/>scena e camera"]
         C["Cockpit"]
     end
     subgraph L["WSL2, Docker"]
@@ -294,12 +304,13 @@ flowchart LR
         B["BlueOS"]
         M["mediamtx"]
     end
+    P -->|"posa"| I
     P <-->|"PWM, sensori"| S
     P -->|"A50 emulato"| D
     S <-->|MAVLink| B
     D -->|"velocità"| B
-    I -.->|RTSP| M
-    M -.->|video| B
+    I -->|RTSP| M
+    M -->|video| B
     B <-->|"MAVLink, WebRTC"| C
 ```
 
@@ -337,7 +348,7 @@ Rimozione:
 | Cockpit, telemetria e video (immagine di prova) | provato nella stessa macchina |
 | HIL con Raspberry Pi simulata: `fly` 13/13, `smoke` 11/11 | provato nella stessa macchina |
 | Windows 10 | da provare; provata solo la sua configurazione di rete (NAT) su Windows 11 |
-| Isaac Sim installato con `install.bat -Isaac` | da provare; su Linux 30 fps con una RTX 3080 |
+| **Isaac Sim installato su Windows con `install.bat -Isaac`** | **da provare**; lo stesso codice su Linux raggiunge 30 fps con una RTX 3080 |
 | HIL da Windows con Raspberry Pi reale | da provare |
 
 ## 12. Licenza e crediti

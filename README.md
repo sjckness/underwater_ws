@@ -10,7 +10,7 @@ morphing momoROV), the real BlueROV2 (BlueOS, ArduSub, ROS 2 in a BlueOS extensi
 and the machines it runs on. How the pieces fit: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The 2026-11
 restructure (old path → new path, what to do on Work and Thor): [docs/MIGRATION.md](docs/MIGRATION.md).
 
-**On a Windows PC:** a two-line installer, no GPU needed: [the Windows guide](.github/README.md) (in Italian).
+**On a Windows PC:** a two-line installer; Isaac Sim needs an NVIDIA RTX: [the Windows guide](.github/README.md) (in Italian).
 
 ## Layout
 
