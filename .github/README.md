@@ -1,12 +1,6 @@
 <p align="center"><img src="/docs/windows/img/banner.jpg" alt="underwater_ws: un BlueROV2 Heavy simulato nella vasca prove" width="100%"></p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Windows-11_%7C_10-0078D4?style=flat-square" alt="Windows 11 e 10">
-  <img src="https://img.shields.io/badge/ArduSub-4.5.7-444?style=flat-square" alt="ArduSub 4.5.7">
-  <img src="https://img.shields.io/badge/BlueOS-1.5.0--beta.43-444?style=flat-square" alt="BlueOS 1.5.0-beta.43">
-  <img src="https://img.shields.io/badge/Isaac_Sim-5.1-76B900?style=flat-square" alt="Isaac Sim 5.1">
-  <a href="/LICENSE"><img src="https://img.shields.io/badge/licenza-Apache_2.0-444?style=flat-square" alt="Licenza Apache 2.0"></a>
-</p>
+<p align="center">Windows 11 e 10 &nbsp;|&nbsp; ArduSub 4.5.7 &nbsp;|&nbsp; BlueOS 1.5.0-beta.43 &nbsp;|&nbsp; Isaac Sim 5.1 &nbsp;|&nbsp; <a href="/LICENSE">Apache 2.0</a></p>
 
 # Simulatore di BlueROV2 Heavy
 
