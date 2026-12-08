@@ -1,0 +1,7 @@
+underwater_ws
+Copyright 2026 Andreas Steffens
+
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Programs and 3-D models that the scripts of this repository download or run (ArduSub, BlueOS, Cockpit, mediamtx,
+NVIDIA Isaac Sim, the BlueROV2 model, the objects of the pool) are not part of it and keep their own licenses.

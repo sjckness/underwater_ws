@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>DVL dead reckoning: lever-arm correction, hydrostatic depth, and a robot_localization EKF over the DVL, the autopilot's IMU and its baro. No ground truth is an input.</description>
   <maintainer email="fabio.carapellese@seamorphrobotics.com">underwater_ws</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>

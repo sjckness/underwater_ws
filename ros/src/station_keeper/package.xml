@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>Station keeping for the BlueROV2 Heavy through ArduSub's ALT_HOLD: a horizontal PID with anti-windup and drag feed-forward, sent as MANUAL_CONTROL through MAVROS, with the pilot seat taken from and given back to Cockpit through SYSID_MYGCS (M12 P8).</description>
   <maintainer email="fabio.carapellese@seamorphrobotics.com">underwater_ws</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>mavros_msgs</exec_depend>
   <exec_depend>nav_msgs</exec_depend>

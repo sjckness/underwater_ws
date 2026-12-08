@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>Publishes the commanded sonar/vehicle pose on /sim/cmd/rov1/pose: a held pose, a replay of the configured trajectory, or keyboard teleop.</description>
   <maintainer email="fabio.carapellese@seamorphrobotics.com">underwater_ws</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <export>

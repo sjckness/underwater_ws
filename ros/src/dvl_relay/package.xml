@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>Stands in for the Water Linked DVL driver: the sim's /sim/dvl/report (the A50's own JSON) as marine_acoustic_msgs/Dvl, a REP-103 TwistWithCovarianceStamped and a sensor_msgs/Range under /rov1/sensors/dvl.</description>
   <maintainer email="fabio.carapellese@seamorphrobotics.com">underwater_ws</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>

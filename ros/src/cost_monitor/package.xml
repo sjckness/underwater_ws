@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>The pool stack's computational cost in ROS (M12 P7): reads the sim host's cost probe (sim/tools/costprobe.py, /json), publishes /sim/cost/diagnostics and one Float32 per metric for Foxglove, and adds the cost of the machine it runs on.</description>
   <maintainer email="fabio.carapellese@seamorphrobotics.com">underwater_ws</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>diagnostic_msgs</exec_depend>

@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>Relays the underwater tank sim's sonar images (/rov1/sensors/sonar_fls/image + .../meta) as marine_acoustic_msgs/ProjectedSonarImage.</description>
   <maintainer email="fabio.carapellese@seamorphrobotics.com">underwater_ws</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
   <exec_depend>std_msgs</exec_depend>

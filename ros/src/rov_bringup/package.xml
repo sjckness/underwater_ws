@@ -5,7 +5,7 @@
   <version>0.1.0</version>
   <description>The real BlueROV2's ROS 2 side, inside the BlueOS ROS 2 extension: MAVROS to ArduSub (read-only plugin set) and rosbag2 recording profiles.</description>
   <maintainer email="fabio.carapellese@seamorphrobotics.com">underwater_ws</maintainer>
-  <license>Proprietary</license>
+  <license>Apache-2.0</license>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>mavros</exec_depend>
