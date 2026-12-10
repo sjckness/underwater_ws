@@ -204,7 +204,7 @@ hil.bat status     :: e smoke, measure, params, ... come `uw hil pi`
 - **Una Pi nuova** si prepara con `hil.bat pi-setup` e `hil.bat params`, oppure da linus. L'immagine dell'estensione si costruisce e si installa solo da linus (`uw deploy hil-pi --image`).
 - **Un solo PC alla volta:** linus e Windows usano entrambi 192.168.2.1.
 
-Provato il 2026-12-07 sulla Pi finta, con la fisica nel Python di Windows sotto Wine: 400 Hz, 0 reinvii, `fly` 13/13, anche con il canale di controllo fuori dal loopback come su Windows 10. Con la Pi vera da un Windows vero non ancora.
+Provato il 2026-12-07 sulla Pi finta, con la fisica nel Python di Windows sotto Wine: 400 Hz, 0 reinvii, `fly` 13/13, anche con il canale di controllo fuori dal loopback come su Windows 10. Poi nelle VM di prova su linus, sempre con la Pi finta: Windows 11 il 2026-12-07 e Windows 10 22H2 il 2026-12-10, `fly` 13/13 e `smoke` 11/11 su entrambi. Con la Pi vera da un Windows vero non ancora.
 
 ## Pi finta su linus
 

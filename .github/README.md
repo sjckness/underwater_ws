@@ -339,9 +339,9 @@ Rimozione:
 | Configurazione | Stato |
 |---|---|
 | Windows 11, installazione da zero da GitHub, verifica 18/18 | provata in macchina virtuale, dicembre 2026 |
-| Cockpit, telemetria e video (immagine di prova) | provato nella stessa macchina |
-| HIL con Raspberry Pi simulata: `fly` 13/13, `smoke` 11/11 | provato nella stessa macchina |
-| Windows 10 | da provare; provata solo la sua configurazione di rete (NAT) su Windows 11 |
+| Windows 10 22H2, installazione da zero da GitHub, verifica 18/18 | provata in macchina virtuale, dicembre 2026 |
+| Cockpit, telemetria e video (immagine di prova) | provato su Windows 11, con entrambe le reti di WSL (condivisa e NAT) |
+| HIL con Raspberry Pi simulata: `fly` 13/13, `smoke` 11/11 | provato su Windows 11 e su Windows 10 |
 | **Isaac Sim installato su Windows con `install.bat -Isaac`** | **da provare**; lo stesso codice su Linux raggiunge 30 fps con una RTX 3080 |
 | HIL da Windows con Raspberry Pi reale | da provare |
 

@@ -160,3 +160,18 @@ def test_install_bat_is_stored_with_crlf():
     raw = (ROOT / "install.bat").read_bytes()
     assert raw.count(b"\n") == raw.count(b"\r\n") > 0
     assert "\ninstall.bat -text\n" in (ROOT / ".gitattributes").read_text()
+
+
+def test_firewall_rules_are_read_in_the_registry(monkeypatch):
+    """Windows 10 refuses Get-NetFirewallRule without elevation: the check reads the registry, one value per rule."""
+    asked = []
+
+    def fake_run(cmd, **kw):
+        asked.append(cmd)
+        return pu.subprocess.CompletedProcess(cmd, 0 if cmd[-1] == "there" else 1)
+
+    monkeypatch.setattr(pu, "run", fake_run)
+    assert pu.rule_ok("there")
+    assert not pu.rule_ok("there", "missing")
+    assert asked[0] == ["reg", "query", pu.FIREWALL_RULES, "/v", "there"]
+    assert pu.FIREWALL_RULES.endswith(r"\FirewallPolicy\FirewallRules")

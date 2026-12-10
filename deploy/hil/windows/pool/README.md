@@ -65,7 +65,9 @@ WSL ha due tipi di rete, e `pool.bat` e `hil.bat` si adattano da soli:
 
 In una VM Windows 11 su linus (§7), il 2026-12-07 e 08: l'installazione da zero, anche da GitHub con i permessi di Windows veri, e `pool.bat --test` 18/18. Cockpit riceve telemetria e video (un'immagine di prova) sia con la rete condivisa sia con `networkingMode=nat`, quella di Windows 10. L'HIL con la Pi finta passa `fly` 13/13 e `smoke` 11/11.
 
-**Non ancora provati:** un Windows 10 vero, un PC fisico, Isaac su Windows con questo installer, l'HIL con la Pi vera. I §2–§5 restano la strada a mano e la guida ai problemi, e le note vanno in `output/pool/work_notes.md` (§6).
+In una VM Windows 10 22H2 (build 19045.2965, inglese) su linus, il 2026-12-10: l'installazione da zero da GitHub con i comandi PowerShell del README, riavvio compreso (36 minuti), `pool.bat --test` 18/18 sulla rete NAT, e l'HIL con la Pi finta: `hil.bat setup`, `fly` 13/13, `smoke` 11/11. La prova ha trovato un errore solo di Windows 10: `Get-NetFirewallRule` senza diritti di amministratore dà "accesso negato", quindi le regole del firewall sembravano sempre mancanti. `pool.bat` chiedeva il permesso a ogni avvio e `hil.bat` non partiva. Ora le regole si leggono nel registro. In questa VM le richieste di permesso di Windows passano da sole (§7), quindi qui non sono provate.
+
+**Non ancora provati:** un PC fisico con Windows 10, Isaac su Windows con questo installer, l'HIL con la Pi vera. I §2–§5 restano la strada a mano e la guida ai problemi, e le note vanno in `output/pool/work_notes.md` (§6).
 
 ## 1. Come è messo
 

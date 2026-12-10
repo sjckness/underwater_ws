@@ -58,6 +58,8 @@ MIRRORED_BUILD = 22621                           # Windows 11 22H2: the first wi
 DOCKER_NET = ipaddress.ip_network("172.31.250.0/24")       # compose.yaml's bridge; WSL's NAT picks its own 172.x range
 # NAT only: who may come in from WSL. The sockets listen on WSL's virtual adapter alone, never on the LAN's
 FIREWALL = {"uw-pool-wsl-udp": ("UDP", "9002"), "uw-pool-wsl-tcp": ("TCP", "8061,16171,9020,9031")}
+# Where Windows keeps the rules added on this PC, one value per rule, named as New-NetFirewallRule's -Name
+FIREWALL_RULES = r"HKLM\SYSTEM\CurrentControlSet\Services\SharedAccess\Parameters\FirewallPolicy\FirewallRules"
 # What the WSL side reads from this checkout (CRLF there breaks bash and the SITL entrypoint)
 LF_PATHS = ("deploy/docker", "deploy/hil/windows/pool")
 # Windows ports: BlueOS in WSL's host network (mirrored) and the Isaac side
@@ -290,9 +292,9 @@ def ps_admin(script: str) -> bool:
 
 
 def rule_ok(*names: str) -> bool:
-    """Are these firewall rules there?"""
-    return ps("foreach ($n in " + ",".join(f"'{n}'" for n in names) + ") { if (-not (Get-NetFirewallRule -Name $n "
-              "-ErrorAction SilentlyContinue)) { exit 1 } } exit 0").returncode == 0
+    """Are these firewall rules there? Read in the registry, which every user may read: Windows 10 refuses
+    Get-NetFirewallRule to a user who is not elevated (access denied), so the rules looked missing at every start."""
+    return all(run(["reg", "query", FIREWALL_RULES, "/v", n]).returncode == 0 for n in names)
 
 
 def check_repo(st: Step) -> None:
