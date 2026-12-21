@@ -1,0 +1,20 @@
+# `uw gnss` (uw/gnss.py): the receiver, the dashboard and the NTRIP caster.
+# Copy what differs into gnss.local (not in git, merged over this file key by key). The caster's address and the
+# credentials go ONLY there: this repository is public.
+port: null                  # serial port; null = the first u-blox found (VID 0x1546)
+baud: 38400                 # UART only (USB ignores it); 38400 = the F9P's factory default
+iface: usb                  # which port of the receiver we are on: usb | uart1 | uart2
+rate_hz: 5                  # navigation rate
+raw: true                   # RXM-RAWX/SFRBX in raw.ubx (PPK); ~10-20 MB/h
+log_dir: ~/data/gnss        # one folder per session
+http:
+  host: 127.0.0.1           # 0.0.0.0 shows the dashboard to the network (no authentication)
+  port: 18080
+ntrip:
+  host: null                # e.g. the SPIN3 caster, from your user area
+  port: 2101
+  mount: null
+  user: null
+  password: null
+  gga_interval: 10          # s; 0 = send no GGA (VRS and nearest-base mountpoints need it)
+  v2: false                 # true = NTRIP 2.0 (HTTP chunked)

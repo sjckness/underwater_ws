@@ -22,6 +22,7 @@ Host commands run here, on the machine you type them on (they drive Docker, SSH,
     python -m uw sysid bluerov2_heavy [--write]        logs -> vehicle.yaml (sysid/cli.py, skeleton)
     python -m uw hil pi up|down|status|setup|params|fly|measure [--target hil-pi|fakepi]   HIL on the bench Pi
     python -m uw hil local up|down|status              SITL + physics on linus only (uw/hil.py, docs/HIL_PI.md)
+    python -m uw gnss live|analyze|mounts              the RTK GNSS receiver on this machine (uw/gnss.py, docs/GNSS.md)
 `rov-sim` is the vehicle's stand-in on linus for all of these (docs/ARCHITECTURE.md).
 """
 from __future__ import annotations
@@ -42,7 +43,7 @@ COMMANDS = ("py", "test", "sim", "sonar-only", "pool")
 STUBS: dict[str, str] = {}                      # command: milestone that implements it
 #: commands that run on this host, not in the Isaac container: command -> module with main(argv) -> int
 HOST = {"image": "uw.image", "deploy": "uw.deploy", "smoke": "uw.smoke", "logs": "uw.logs", "sysid": "sysid.cli",
-        "hil": "uw.hil"}
+        "hil": "uw.hil", "gnss": "uw.gnss"}
 
 # In the image: what python.sh does, except that Python is exec'd so that signals reach it ($0 = Isaac root); plus
 # the ROS bridge's internal Jazzy libraries (read at process start, so they cannot be added from Python).

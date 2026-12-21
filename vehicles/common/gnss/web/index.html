@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>uw gnss — live</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<script src="/vendor/leaflet/leaflet.js"></script>
+<style>
+  :root {
+    --bg: #0d1417; --panel: #142024; --line: #23353a; --text: #dce8e8; --mute: #85a0a2;
+    --accent: #00a19c;
+    --nofix: #6b7b7d; --single: #e8833a; --dgnss: #d4b106; --float: #3b82f6; --fixed: #10b981;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 13px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .app { display: grid; grid-template-columns: 1fr 400px; height: 100vh; }
+  #map { height: 100%; background: #0a0f11; }
+  aside { overflow-y: auto; border-left: 1px solid var(--line); padding: 12px; display: flex;
+    flex-direction: column; gap: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 11px; letter-spacing: .08em; text-transform: uppercase;
+    color: var(--mute); font-weight: 600; display: flex; justify-content: space-between; align-items: center; }
+  .badge { display: inline-block; padding: 4px 10px; border-radius: 999px; font-weight: 700;
+    font-size: 15px; color: #0b1215; background: var(--nofix); }
+  .kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 10px; margin-top: 8px; }
+  .kv div span { display: block; color: var(--mute); font-size: 11px; }
+  .kv div b { font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; }
+  .mono { font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; font-size: 12px; color: var(--mute); }
+  canvas { width: 100%; display: block; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  button, select { background: #1b2b30; color: var(--text); border: 1px solid var(--line);
+    border-radius: 6px; padding: 4px 8px; font: inherit; cursor: pointer; }
+  button:hover, select:hover { border-color: var(--accent); }
+  .legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--mute); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 4px; vertical-align: -1px; }
+  .ok { color: var(--fixed); } .warn { color: var(--single); } .bad { color: #ef4444; }
+  .mapctl { position: absolute; z-index: 1000; left: 50px; top: 10px; background: rgba(20,32,36,.9);
+    border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; }
+  .leaflet-container { font: inherit; }
+</style>
+</head>
+<body>
+<div class="app">
+  <div style="position:relative">
+    <div id="map"></div>
+    <div class="mapctl row">
+      <label><input type="checkbox" id="follow" checked> segui</label>
+      <button id="fit">inquadra traccia</button>
+      <button id="clearTrack">pulisci traccia</button>
+    </div>
+  </div>
+  <aside>
+    <div class="card">
+      <h3>Soluzione <span class="mono" id="meta"></span></h3>
+      <span class="badge" id="sol">—</span>
+      <div class="kv">
+        <div><span>satelliti</span><b id="nsv">—</b></div>
+        <div><span>hAcc</span><b id="hacc">—</b></div>
+        <div><span>vAcc</span><b id="vacc">—</b></div>
+        <div><span>pDOP</span><b id="pdop">—</b></div>
+        <div><span>velocità</span><b id="speed">—</b></div>
+        <div><span>epoche</span><b id="epochs">—</b></div>
+      </div>
+      <div class="mono" id="pos" style="margin-top:8px">—</div>
+    </div>
+
+    <div class="card">
+      <h3>Precisione (statica)
+        <select id="filter">
+          <option value="all">tutte le epoche</option>
+          <option value="fix3d">solo fix 3D+</option>
+          <option value="rtk">solo RTK (float+fixed)</option>
+          <option value="fixed">solo RTK fixed</option>
+        </select>
+      </h3>
+      <div class="kv">
+        <div><span>CEP50</span><b id="cep">—</b></div>
+        <div><span>R95</span><b id="r95">—</b></div>
+        <div><span>2DRMS</span><b id="drms">—</b></div>
+        <div><span>σ Est</span><b id="se">—</b></div>
+        <div><span>σ Nord</span><b id="sn">—</b></div>
+        <div><span>σ Su</span><b id="su">—</b></div>
+        <div><span>campioni</span><b id="cnt">—</b></div>
+        <div><span>durata</span><b id="dur">—</b></div>
+        <div><span>% fixed</span><b id="fixpct">—</b></div>
+      </div>
+      <canvas id="scatter" height="300" style="margin-top:8px"></canvas>
+      <div class="legend" style="margin-top:6px">
+        <span><i style="background:var(--single)"></i>no RTK</span>
+        <span><i style="background:var(--float)"></i>float</span>
+        <span><i style="background:var(--fixed)"></i>fixed</span>
+        <span>- - CEP50 &nbsp; — R95</span>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <button id="reset">azzera statistiche</button>
+        <button id="setref">fissa riferimento = media</button>
+        <button id="clearref">riferimento mobile</button>
+      </div>
+      <div class="mono" id="refinfo" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card">
+      <h3>Satelliti (C/N0 dB-Hz) <span class="mono" id="satcount"></span></h3>
+      <canvas id="cno" height="150"></canvas>
+      <div class="legend" style="margin-top:6px" id="gnssLegend"></div>
+    </div>
+
+    <div class="card">
+      <h3>Correzioni RTK</h3>
+      <div id="ntrip" class="mono">NTRIP non attivo (avvia con uw gnss live --ntrip)</div>
+    </div>
+  </aside>
+</div>
+
+<script>
+const C = getComputedStyle(document.documentElement);
+const col = n => C.getPropertyValue(n).trim();
+const SOLCOL = { "RTK fixed": col("--fixed"), "RTK float": col("--float"), "DGNSS": col("--dgnss"),
+                 "3D": col("--single"), "2D": col("--single"), "no fix": col("--nofix") };
+const CARRCOL = [col("--single"), col("--float"), col("--fixed")];
+const GNSSCOL = { GPS: "#4ea8de", Galileo: "#a78bfa", GLONASS: "#f87171", BeiDou: "#fbbf24",
+                  QZSS: "#34d399", SBAS: "#94a3b8", NavIC: "#f472b6" };
+
+// --- mappa ---
+const map = L.map("map", { maxZoom: 24, preferCanvas: true }).setView([45.06, 7.66], 5);
+const osm = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+  { maxNativeZoom: 19, maxZoom: 24, attribution: "© OpenStreetMap" });
+const sat = L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+  { maxNativeZoom: 19, maxZoom: 24, attribution: "Esri World Imagery" });
+sat.addTo(map);
+L.control.layers({ "Satellite": sat, "OpenStreetMap": osm }).addTo(map);
+L.control.scale({ imperial: false, maxWidth: 160 }).addTo(map);
+const renderer = L.canvas({ padding: 0.5 });
+const trackLayer = L.layerGroup().addTo(map);
+const trackPts = [];
+const accCircle = L.circle([0, 0], { radius: 1, color: "#fff", weight: 1, fillOpacity: 0.08 });
+const here = L.circleMarker([0, 0], { radius: 7, color: "#fff", weight: 2, fillOpacity: 1, renderer });
+let first = true, lastSeq = 0;
+
+document.getElementById("fit").onclick = () => {
+  if (trackPts.length) { $("follow").checked = false;
+    map.fitBounds(L.latLngBounds(trackPts.map(m => m.getLatLng())), { maxZoom: 24, padding: [40, 40] }); }
+};
+document.getElementById("clearTrack").onclick = () => { trackLayer.clearLayers(); trackPts.length = 0; };
+
+// --- helper ---
+const $ = id => document.getElementById(id);
+function fmtLen(m) {
+  if (m == null || isNaN(m)) return "—";
+  const a = Math.abs(m);
+  if (a < 0.01) return (m * 1000).toFixed(1) + " mm";
+  if (a < 1) return (m * 100).toFixed(1) + " cm";
+  return m.toFixed(2) + " m";
+}
+function fmtTick(m) {
+  const a = Math.abs(m);
+  const t = a < 0.01 ? [m * 1000, "mm"] : a < 1 ? [m * 100, "cm"] : [m, "m"];
+  return `${+t[0].toFixed(2)} ${t[1]}`;
+}
+function fmtDur(s) {
+  if (!s) return "—";
+  const m = Math.floor(s / 60), r = Math.round(s % 60);
+  return m ? `${m}m ${r}s` : `${r}s`;
+}
+function setupCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1, w = cv.clientWidth;
+  if (!cv._h) cv._h = cv.height;
+  cv.width = w * dpr; cv.height = cv._h * dpr; cv.style.height = cv._h + "px"; cv._dpr = dpr;
+  const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return [g, w, cv._h];
+}
+function niceStep(range) {
+  const raw = range / 4, p = Math.pow(10, Math.floor(Math.log10(raw))), f = raw / p;
+  return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
+}
+
+// --- grafico di dispersione E/N ---
+function drawScatter(st) {
+  const [g, w, h] = setupCanvas($("scatter"));
+  g.clearRect(0, 0, w, h);
+  const pts = (st && st.scatter) || [];
+  if (pts.length < 2) {
+    g.fillStyle = col("--mute"); g.fillText("in attesa di dati...", 10, 20); return;
+  }
+  const R = Math.max(st.r95 * 1.4, st.r_max * 0.6, 0.005);
+  const cx = w / 2, cy = h / 2, s = Math.min(w, h) / 2 / R;
+  const step = niceStep(2 * R);
+  g.strokeStyle = col("--line"); g.lineWidth = 1; g.fillStyle = col("--mute"); g.font = "10px system-ui";
+  for (let v = -Math.floor(R / step) * step; v <= R; v += step) {
+    const x = cx + v * s, y = cy - v * s;
+    g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke();
+    g.beginPath(); g.moveTo(0, y); g.lineTo(w, y); g.stroke();
+    if (x > 4 && x < w - 40) g.fillText(fmtTick(v), x + 2, h - 3);      // asse E in basso
+    if (Math.abs(v) > 1e-9 && y > 12 && y < h - 14) g.fillText(fmtTick(v), 2, y - 2);  // asse N a sinistra
+  }
+  g.fillText("N ↑", cx + 4, 12); g.fillText("E →", w - 26, cy - 4);
+  for (const [e, n, c] of pts) {
+    g.fillStyle = CARRCOL[c] || CARRCOL[0];
+    g.globalAlpha = 0.7;
+    g.fillRect(cx + e * s - 1.5, cy - n * s - 1.5, 3, 3);
+  }
+  g.globalAlpha = 1;
+  const mx = cx + st.mean_e * s, my = cy - st.mean_n * s;
+  g.strokeStyle = "#fff"; g.lineWidth = 1.2;
+  g.setLineDash([4, 3]); g.beginPath(); g.arc(mx, my, st.cep50 * s, 0, 2 * Math.PI); g.stroke();
+  g.setLineDash([]); g.beginPath(); g.arc(mx, my, st.r95 * s, 0, 2 * Math.PI); g.stroke();
+  g.beginPath(); g.moveTo(mx - 5, my); g.lineTo(mx + 5, my); g.moveTo(mx, my - 5); g.lineTo(mx, my + 5); g.stroke();
+}
+
+// --- barre C/N0 ---
+function drawCno(sats) {
+  const [g, w, h] = setupCanvas($("cno"));
+  g.clearRect(0, 0, w, h);
+  if (!sats || !sats.length) { g.fillStyle = col("--mute"); g.fillText("nessun satellite", 10, 20); return; }
+  const list = sats.filter(s => s.cno > 0).sort((a, b) => a.gnss.localeCompare(b.gnss) || a.sv - b.sv);
+  const top = 6, bot = 16, H = h - top - bot, maxC = 55;
+  const bw = Math.max(3, Math.min(14, (w - 20) / Math.max(list.length, 1) - 2));
+  g.strokeStyle = col("--line"); g.fillStyle = col("--mute"); g.font = "9px system-ui";
+  for (const v of [20, 30, 40, 50]) {
+    const y = top + H - v / maxC * H;
+    g.beginPath(); g.moveTo(18, y); g.lineTo(w, y); g.stroke(); g.fillText(v, 0, y + 3);
+  }
+  list.forEach((s, i) => {
+    const x = 22 + i * (bw + 2), bh = Math.min(s.cno, maxC) / maxC * H, y = top + H - bh;
+    const c = GNSSCOL[s.gnss] || "#999";
+    if (s.used) { g.fillStyle = c; g.fillRect(x, y, bw, bh); }
+    else { g.strokeStyle = c; g.lineWidth = 1; g.strokeRect(x + 0.5, y + 0.5, bw - 1, bh - 1); }
+    if (bw >= 8) { g.fillStyle = col("--mute"); g.fillText(s.sv, x, h - 4); }
+  });
+  const used = sats.filter(s => s.used).length;
+  $("satcount").textContent = `${used} usati / ${sats.length} visti`;
+  const present = [...new Set(list.map(s => s.gnss))];
+  $("gnssLegend").innerHTML = present.map(n => `<span><i style="background:${GNSSCOL[n] || "#999"}"></i>${n}</span>`).join("")
+    + "<span>pieno = usato, vuoto = solo tracciato</span>";
+}
+
+// --- aggiornamento ---
+function update(s) {
+  const ep = s.epoch;
+  $("meta").textContent = s.meta ? `${s.meta.port} · ${s.meta.rate} Hz` : "";
+  $("epochs").textContent = s.epochs;
+  if (ep) {
+    const c = SOLCOL[ep.label] || col("--nofix");
+    $("sol").textContent = ep.label; $("sol").style.background = c;
+    $("nsv").textContent = ep.nsv ?? "—";
+    $("hacc").textContent = ep.hacc == null ? "—" : fmtLen(ep.hacc / 1000);
+    $("vacc").textContent = ep.vacc == null ? "—" : fmtLen(ep.vacc / 1000);
+    $("pdop").textContent = ep.pdop == null ? "—" : (+ep.pdop).toFixed(2);
+    $("speed").textContent = ep.speed == null ? "—" : ep.speed.toFixed(2) + " m/s";
+    if (ep.lat != null) {
+      $("pos").textContent = `${ep.lat.toFixed(9)}, ${ep.lon.toFixed(9)}  h=${ep.h.toFixed(3)} m (ell)  ${ep.source}`;
+      const ll = [ep.lat, ep.lon];
+      here.setLatLng(ll).setStyle({ fillColor: c }); accCircle.setLatLng(ll);
+      if (ep.hacc != null) accCircle.setRadius(ep.hacc / 1000);
+      if (!map.hasLayer(here)) { here.addTo(map); accCircle.addTo(map); }
+      if (first) { map.setView(ll, 20); first = false; }
+      else if ($("follow").checked) map.panTo(ll, { animate: false });
+    }
+  }
+  for (const [seq, lat, lon, carr] of s.track) {
+    const m = L.circleMarker([lat, lon], { radius: 2.5, stroke: false, fillOpacity: 0.85,
+      fillColor: CARRCOL[carr] || CARRCOL[0], renderer });
+    trackLayer.addLayer(m); trackPts.push(m);
+    if (trackPts.length > 15000) trackLayer.removeLayer(trackPts.shift());
+  }
+  lastSeq = s.seq;
+
+  const st = s.stats || {};
+  $("cep").textContent = fmtLen(st.cep50); $("r95").textContent = fmtLen(st.r95);
+  $("drms").textContent = fmtLen(st.drms2);
+  $("se").textContent = fmtLen(st.std_e); $("sn").textContent = fmtLen(st.std_n); $("su").textContent = fmtLen(st.std_u);
+  $("cnt").textContent = st.count ?? "—"; $("dur").textContent = fmtDur(st.duration_s);
+  $("fixpct").textContent = st.fixed_pct == null ? "—" : st.fixed_pct.toFixed(0) + " %";
+  if (st.ref) {
+    $("refinfo").textContent = (st.ref_fixed ? "riferimento FISSO: " : "riferimento = media mobile: ")
+      + `${st.ref[0].toFixed(9)}, ${st.ref[1].toFixed(9)}, ${st.ref[2].toFixed(3)} m`
+      + (st.ref_fixed ? `  · offset medio ${fmtLen(Math.hypot(st.mean_e, st.mean_n))}` : "");
+  }
+  drawScatter(st);
+  drawCno(s.sats);
+
+  const nt = s.ntrip, rx = s.rx_rtcm;
+  if (nt) {
+    const cls = nt.connected && nt.age_s != null && nt.age_s < 5 ? "ok" : nt.connected ? "warn" : "bad";
+    const types = Object.entries(nt.types).map(([t, n]) => `${t}×${n}`).join(" ");
+    $("ntrip").innerHTML = `<span class="${cls}">● ${nt.status}</span> ${nt.host}/${nt.mount}<br>`
+      + `ricevuti ${(nt.bytes / 1024).toFixed(1)} kB · ${nt.frames} msg · ultimo ${nt.age_s ?? "—"} s fa<br>`
+      + `tipi RTCM: ${types || "—"}<br>`
+      + `usati dal ricevitore (10 s): ${rx.types_10s.join(", ") || "—"}`
+      + (rx.crc_failed_10s ? ` <span class="bad">CRC errati: ${rx.crc_failed_10s}</span>` : "");
+  }
+}
+
+async function poll() {
+  try {
+    const r = await fetch(`/api/state?since=${lastSeq}`);
+    update(await r.json());
+  } catch (e) { $("sol").textContent = "server non raggiungibile"; $("sol").style.background = "#ef4444"; }
+  setTimeout(poll, 500);
+}
+const post = (url) => fetch(url, { method: "POST" });
+$("reset").onclick = () => post("/api/reset");
+$("setref").onclick = () => post("/api/ref?mode=mean");
+$("clearref").onclick = () => post("/api/ref?mode=clear");
+$("filter").onchange = e => post("/api/filter?f=" + e.target.value);
+poll();
+</script>
+</body>
+</html>
