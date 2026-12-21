@@ -95,7 +95,10 @@ def geo_from_config(cfg: dict):
     geo = (cfg.get("vehicle") or {}).get("geo")
     if not geo:
         return None
-    missing = [k for k in ("latitude_deg", "longitude_deg", "altitude_m") if geo.get(k) is None]
+    keys = ("latitude_deg", "longitude_deg", "altitude_m")
+    missing = [k for k in keys if geo.get(k) is None]
+    if len(missing) == len(keys):
+        return None
     if missing:
         from uw.config import ConfigError
         raise ConfigError(f"vehicle.geo needs all of latitude_deg, longitude_deg, altitude_m (missing: "

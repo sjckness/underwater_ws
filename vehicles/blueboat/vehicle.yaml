@@ -1,0 +1,269 @@
+# Blue Robotics BlueBoat (ArduRover FRAME_CLASS 2, two M200 motors): the surface vehicle of the HIL on the bench
+# Pi (docs/BLUEBOAT.md). Same schema as the ROVs (vehicles/common/schema.py), same Fossen dynamics; what makes it
+# a boat is `physics.surface_model: true` (partial-submersion buoyancy, vehicles/common/dynamics.py) and
+# `bound.enabled: false` (open water, no tank walls).
+#
+# Units SI. Every vector is in the ArduPilot body frame FRD (x forward, y starboard, z down), origin at the CG.
+#
+# TAGS, one per value, as vehicles/README.md and docs/validation.md use them:
+#   V           verified in this session against a datasheet headline figure, an official parameter file, or the
+#               official CAD.
+#   CAD         measured in this session from the official BlueBoat CAD, see [CAD] below: a number Blue Robotics
+#               does not publish as text.
+#   UNVERIFIED  published and quoted, but not re-derived here.
+#   DERIVED     computed here from tagged values; the arithmetic is written out in the comment.
+#   GUESS       an estimate with the reasoning stated. Nothing published behind it.
+#
+# SOURCES
+#   [BB-DS]    "BLUEBOAT - DATASHEET v1.1 JAN 2025", bluerobotics.com, read 2026-12-21 (text extracted from the
+#              PDF): 120 x 93 x 46 cm deployed, 14.5 kg without batteries or payload, 15 kg payload capacity,
+#              max speed 3 m/s (2 batteries, no payload), "Differential Thrust / Displacement Hull Catamaran",
+#              "2 x M200 Motor w/ Weedless Propeller", endurance 18 h / 65 km at 1 m/s (~30 W) on 2 batteries
+#              (532 Wh).
+#   [BB-WEB]   bluerobotics.com BlueBoat product page, read 2026-12-21: maximum static thrust 8.2 kgf (18 lbf),
+#              freeboard 160 mm (2 batteries, no payload), maximum draft 320 mm (maximum payload), LDPE hulls,
+#              recommended battery "14.8v, 18Ah lithium-ion".
+#   [M200]     bluerobotics.com M200 Motor page, read 2026-12-21: 1500 us stops the motor, >1525..1900 us
+#              forward, <1475..1100 us reverse; max current (power) 17 A (205 W) at 12 V, 24 A (390 W) at
+#              nominal 16 V, 32 A (645 W) at 20 V; Kv 470 RPM/V. The thrust curves on that page are IMAGES: no
+#              thrust number is published as text, at any voltage.
+#   [BB-PARM]  bluerobotics/Blueos-Parameter-Repository,
+#              params/ardupilot/ArduRover/4.7/Navigator/BlueBoat120.params, read 2026-12-21. Vendored at
+#              robot/blueboat/ardurover/params/BlueBoat120.params.
+#   [ASTRA]    Lazouski, Sheltraw, Papalia, Ghaffari, "ASTRA: ASV Simulator for Transferable Realistic
+#              Autonomy", arXiv:2611.21789. Section III-B, read in full 2026-12-21. Planar damping fitted to
+#              zero-thrust free-decay segments from a physical BlueBoat: with m = 26.4 kg and Izz = 4.5 kg m^2,
+#              Xu = 0 N s/m, Xuu = 7.77 N s^2/m^2, Nr = 2.46 N m s/rad, Nrr = 9.01 N m s^2/rad^2 (median
+#              R^2 0.94 surge, 0.96 yaw). Section IV: a static analysis of the hull mesh gives a roll stiffness
+#              Kphi = 220.5 N m/rad, used with Ixx = 1.0 kg m^2 and a total roll damping of 30.0 N m s/rad for
+#              zeta ~ 1.01.
+#   [SYSID]    Sheltraw, Lazouski, Ghaffari, Papalia, "Sim-to-Real RL for ASVs using SysID", arXiv:2610.12202.
+#              Table V "Real-World" column, read 2026-12-21: Iz 4.86, Xu -0.46, Xuu -6.83, Yv -54.89,
+#              Yvv -114.30, Nr -6.38, Nrr -18.76. Table I: motor spool-up lag tau_lag = 0.15 s.
+#   [CAD]      PUB-BR-101447_RevA (the whole BlueBoat 120), cad.bluerobotics.com, downloaded and measured
+#              2026-12-21 by streaming the 11.2 M triangles of its binary STL: bounding box 925.6 x 1195.2 mm
+#              (width x length) plus a 1394 mm mast. See the two CAD-tagged values below.
+#
+# WHICH IDENTIFICATION. [ASTRA] is the base, as decided 2026-12-21. The two are NOT interchangeable:
+# [ASTRA] states "M carries rigid-body inertia only, with no separate added-mass matrix", so its m = 26.4 kg and
+# Izz = 4.5 already absorb the added mass; [SYSID] fits (m - X_udot) u_dot = ... with the added-mass terms taken
+# from a CAD BEM solver, and declares neither m nor those terms. Only the sway pair is taken from [SYSID],
+# because [ASTRA] identified no sway at all, and it is marked on both of its rows.
+#
+# WHAT IS NOT IDENTIFIED BY EITHER: heave, pitch, and the quadratic roll and pitch damping. Those rows are
+# GUESS, each with its reasoning. The free surface and the two hulls make heave, roll and pitch stiff and
+# near-critically damped, so the GUESSes below put them at critical damping rather than at zero, which is the
+# behaviour a boat actually has and the only part of it this model needs to get roughly right.
+
+model: BlueBoat
+frame: boat                     # ArduRover FRAME_CLASS 2, FRAME_TYPE 0 (deploy/hil/pi/blueboat.parm). V [BB-PARM]
+
+body:
+  # Mass and buoyancy. The BlueBoat floats: `buoyancy_n` is the force at FULL submersion of the hulls, and the
+  # surface model scales it by the submerged fraction of `hull_height_m` (vehicles/common/dynamics.py
+  # Vehicle.submerged), so the equilibrium draft is weight_n / buoyancy_n of the hull height.
+  mass_kg: 26.4                 # UNVERIFIED [ASTRA]: "the vessel mass", their instrumented BlueBoat. 14.5 kg is
+                                #   the bare vehicle [BB-DS]; the rest is batteries and the sensor suite.
+  weight_n: 258.90              # DERIVED: 26.4 * 9.80665 = 258.90.
+  buoyancy_n: 431.5             # DERIVED from hull_height_m and the published waterline: [BB-WEB] gives 160 mm
+                                #   of freeboard with two batteries and no payload, so the draft there is
+                                #   400 - 160 = 240 mm of the 400 mm hull, i.e. 0.600 submerged. Setting
+                                #   buoyancy_n = 258.90 / 0.600 = 431.5 N makes THIS vehicle float at that
+                                #   waterline. ASSUMPTION, stated: that the 26.4 kg boat sits at about the
+                                #   two-battery-no-payload waterline. Reserve buoyancy is then 172.6 N.
+  volume_m3: 0.044              # DERIVED: 431.5 / (1000 * 9.80665), fresh water. Informational only.
+  hull_height_m: 0.400          # CAD: the hull body spans y = 0 to about 400 mm (98.2 % of the surface area of
+                                #   the two hull columns is below 410 mm, with the deck rim at 370-400 and
+                                #   nothing between 470 mm and the mast). Cross-check with [BB-WEB]: a 400 mm
+                                #   hull with 160 mm of freeboard drafts 240 mm, and its maximum draft of
+                                #   320 mm still leaves 80 mm of freeboard. The surface model reads this.
+  hull_size_m: [1.20, 0.93, 0.46]   # V [BB-DS] deployed. Only the pool scene's stand-in box reads it.
+  r_g_frd_m: [0.0, 0.0, 0.0]    # V by definition: the body origin IS the CG.
+  r_b_frd_m: [0.0, 0.0, -0.8517]
+                                # DERIVED, and NOT a geometric centre of buoyancy. In this model the whole
+                                #   roll/pitch restoring stiffness is buoyancy_n * submerged * |r_b_z|
+                                #   (dynamics.restoring), and a catamaran's righting moment comes from its wide
+                                #   waterplane, not from a CB above the CG. -220.5 / 258.90 = -0.8517 m is the
+                                #   equivalent arm that reproduces [ASTRA]'s Kphi = 220.5 N m/rad at the
+                                #   equilibrium draft; equivalently a metacentric height GM of 0.85 m, which is
+                                #   the right order for hulls 0.59 m apart.
+                                # KNOWN LIMIT, decided 2026-12-21: one arm sets roll AND pitch, so the pitch
+                                #   stiffness comes out at 220.5 N m/rad too, while the real one is far larger
+                                #   (the waterline is 1.2 m long against 0.59 m of hull spacing). With no waves
+                                #   in the scene nothing excites pitch, so this costs nothing today. The fix,
+                                #   if waves ever matter, is an optional body.waterplane_stiffness block in
+                                #   vehicles/common/schema.py and dynamics.restoring.
+  inertia_frd_kg_m2: [1.0, 4.5, 4.5]
+                                # Ixx UNVERIFIED [ASTRA], their roll-decay test's assumption, kept together
+                                #   with damping_linear.K_p below so that their zeta ~ 1.01 is reproduced. It is
+                                #   low for this geometry: 26.4 kg in two hulls 0.59 m apart is about
+                                #   26.4 * 0.295^2 = 2.3 kg m^2. If Ixx is ever raised, raise K_p with it
+                                #   (K_p = 2 zeta sqrt(Kphi Ixx)) or the roll becomes oscillatory.
+                                # Iyy GUESS: taken equal to Izz, because the mass sits mostly in the two long
+                                #   hulls, so pitch and yaw inertia about the CG are of the same order.
+                                # Izz UNVERIFIED [ASTRA] 4.5 ([SYSID] identified 4.86 on their own boat).
+  inertia_products_kg_m2: [0.0, 0.0, 0.0]   # GUESS: port-starboard symmetric, as both papers assume.
+
+# Added mass, Fossen's notation (M_A = -diag(...), so these would be NEGATIVE).
+# ALL ZERO on purpose, not for want of a number: [ASTRA] says "M carries rigid-body inertia only, with no
+# separate added-mass matrix", so the 26.4 kg and 4.5 kg m^2 above were fitted WITH the added mass inside them.
+# Adding more here would count it twice. Do not fill these in without also replacing mass_kg and Izz.
+added_mass:
+  X_udot: 0.0                   # DERIVED from [ASTRA]'s model structure (see above)
+  Y_vdot: 0.0                   # DERIVED, same; note Y_v / Y_vv below come from [SYSID], which does separate
+                                #   added mass but declares neither its mass nor its Y_vdot
+  Z_wdot: 0.0                   # DERIVED, same
+  K_pdot: 0.0                   # DERIVED, same
+  M_qdot: 0.0                   # DERIVED, same
+  N_rdot: 0.0                   # DERIVED, same
+
+# Linear damping: D_lin = -diag(...), NEGATIVE coefficients. [ASTRA] writes XD = -Xu u - Xuu |u| u with Xu, Xuu
+# constrained non-negative, so its magnitudes enter here with a minus sign. [SYSID]'s Table V is already signed.
+damping_linear:
+  X_u: 0.0                      # UNVERIFIED [ASTRA]: "converged to its lower, non-negative" bound, i.e. the
+                                #   surge decay is purely quadratic. ([SYSID] got -0.46 on their boat.)
+  Y_v: -54.89                   # UNVERIFIED [SYSID] Table V, Real-World. FROM THE OTHER IDENTIFICATION: fitted
+                                #   against a mass that paper does not declare, and with its own added mass
+                                #   split out. [ASTRA] identified no sway, and a boat with zero sway damping
+                                #   would slide sideways for ever, so this is the lesser evil - but it is the
+                                #   first number to re-measure.
+  Z_w: -338.0                   # GUESS: critical damping of the heave spring this file implies. The surface
+                                #   model's heave stiffness is buoyancy_n / hull_height_m = 431.5 / 0.400 =
+                                #   1079 N/m; with 26.4 kg that is 6.39 rad/s, and 2 sqrt(1079 * 26.4) = 338
+                                #   N s/m. Neither paper identified heave. A floating hull's heave really is
+                                #   near-critically damped, so this is far closer than zero.
+  K_p: -30.0                    # UNVERIFIED [ASTRA] section IV: their TOTAL roll damping, 30.0 N m s/rad, which
+                                #   there is the sum of the linear term, the buoyancy solver's contribution and
+                                #   PhysX's angular damping. We have none of those extras, so all 30 goes here;
+                                #   with Ixx = 1.0 and Kphi = 220.5 that gives their zeta = 1.01 and the same
+                                #   non-oscillatory return from +-8 deg.
+  M_q: -63.0                    # GUESS, by the same argument as Z_w: critical damping of the pitch spring this
+                                #   file implies, 2 sqrt(220.5 * 4.5) = 63.0 N m s/rad. Nothing published.
+  N_r: -2.46                    # UNVERIFIED [ASTRA] ([SYSID] got -6.38 on their boat)
+
+# Quadratic damping: D_quad = -diag(...) * |nu|, NEGATIVE coefficients.
+damping_quadratic:
+  X_uu: -7.77                   # UNVERIFIED [ASTRA]. Cross-check against the catalogue: two motors at
+                                #   40.2 N give a terminal speed of sqrt(2 * 40.2 / 7.77) = 3.22 m/s against
+                                #   [BB-DS]'s "3 m/s (6 kts)". A test asserts this.
+  Y_vv: -114.30                 # UNVERIFIED [SYSID] Table V. From the other identification, as Y_v.
+  Z_ww: 0.0                     # GUESS: not identified. The linear Z_w above carries the heave damping.
+  K_pp: 0.0                     # GUESS: not identified. K_p carries the roll damping ([ASTRA]'s own choice).
+  M_qq: 0.0                     # GUESS: not identified, as K_pp.
+  N_rr: -9.01                   # UNVERIFIED [ASTRA] ([SYSID] got -18.76 on their boat)
+
+# ----------------------------------------------------------------------------------------- thrusters
+#
+# Two M200s, one at the stern of each hull, both pushing forward: the BlueBoat steers by differential thrust
+# ([BB-DS] "Differential Thrust"). The 6x2 allocation matrix is built from the geometry below
+# (dynamics.allocation_matrix), so it cannot disagree with it.
+#
+# CHANNELS. [BB-PARM] is explicit and overrides what circulates elsewhere: SERVO1_FUNCTION 74 (ThrottleRight),
+# SERVO3_FUNCTION 73 (ThrottleLeft), SERVO3_REVERSED 1, both with TRIM 1510. SERVOn -> JSON pwm[n-1], so the
+# right motor is channel 0 and the left one channel 2 (channel 1 is unused: SERVO2_FUNCTION 0).
+#
+# THE LEFT MOTOR'S AXIS IS NEGATIVE, and that is SERVO3_REVERSED 1, not a mistake. The physics reads the PWM
+# ArduRover actually puts out, i.e. after the reversal: a forward demand gives SERVO1 > 1510 and SERVO3 < 1510.
+# A positive command on channel 2 therefore means astern, which is exactly what axis_frd [-1, 0, 0] encodes.
+# tests/rov/test_vehicle_yaml.py checks that mirrored PWM on the two outputs gives pure surge and no yaw.
+thrusters:
+  count: 2
+  positions_source: >
+    y CAD: the lateral separation of the hulls is NOT published anywhere in text. Measured from
+    PUB-BR-101447_RevA by binning the triangle area of its STL: the two hull keel strips sit at x = 299.5 mm and
+    886.9 mm of the model, symmetric about its centreline at 593.2 mm, i.e. 587.5 mm apart (591 mm when binned
+    at 10 mm instead of 1 mm). Taken as 0.59 m, so the motors are at y = +-0.295 m. This is the number that
+    turns differential thrust into yaw moment, and the only thruster coordinate that was measured.
+    [SYSID] (11) defines the same quantity as the "vessel beam width B" with yport = -B/2, ystbd = +B/2, but
+    gives it no value.
+    x and z GUESS: the motors are at the stern, below the waterline; 0.45 m aft of the CG on a 1.2 m hull and
+    0.15 m under the CG (which the surface model puts at mid hull height, 0.20 m over the keel). The public CAD
+    of the whole boat does not contain the motors - they are a separate assembly, M200_BB120 - so these two were
+    not measured. They only set the small pitch coupling of a surge demand; the yaw moment does not depend on
+    them.
+  channels_source: >
+    V [BB-PARM]: SERVO1_FUNCTION 74 ThrottleRight, SERVO3_FUNCTION 73 ThrottleLeft, SERVO3_REVERSED 1.
+    Channels are JSON pwm indices, i.e. SERVOn - 1: SERVO1 -> 0 (starboard), SERVO3 -> 2 (port).
+    SERVO3_REVERSED 1 is the port motor's `reversed: true` and NOT a negative axis: the autopilot mirrors that
+    output about the trim and the motor is mounted so the mirrored pulse drives it forward, so the physics
+    mirrors the pulse back (dynamics.Params.pwm_of_outputs) and both axes stay +x. A negative axis would be
+    wrong here because the M200 curve is asymmetric (MOT_THST_ASYM 1.6): full ahead would give 40.2 N on one
+    side and 25.1 N on the other, i.e. 65.3 N of surge instead of 80.4 N and a spurious -4.45 N m of yaw.
+  list:
+    - {name: stern_starboard, channel: 0, position_frd_m: [-0.45,  0.295, 0.15], axis_frd: [1.0, 0.0, 0.0]}
+    - {name: stern_port,      channel: 2, position_frd_m: [-0.45, -0.295, 0.15], axis_frd: [1.0, 0.0, 0.0],
+       reversed: true}
+
+# M200 thrust against command. The key named `t200` is the schema's name for the thruster-curve block
+# (vehicles/common/schema.py); the numbers here are the M200's.
+t200:
+  pwm_min_us: 1100              # V [M200]: "<1475us to 1100us for reverse"
+  pwm_mid_us: 1500              # V [M200]: "1500us to initialize and stop the motor". [BB-PARM] trims the two
+                                #   outputs at 1510 us, which falls inside the deadband below, so neutral is
+                                #   zero thrust either way. A real 10 us bias would be a per-motor calibration.
+  pwm_max_us: 1900              # V [M200]: ">1525us to 1900us for forward"
+  deadband_us: [1475, 1525]     # V [M200], from the same two lines; the page never uses the word "deadband".
+  voltage_v: 16.0               # V [M200]: the nominal voltage its performance charts are drawn at
+  thrust_fwd_max_n: 40.2        # DERIVED from [BB-DS]/[BB-WEB]: 8.2 kgf of maximum static thrust for the two
+                                #   motors together, so 4.1 kgf = 40.2 N each. The M200 page publishes its
+                                #   thrust only as chart IMAGES, so this boat-level figure is the citable one.
+  thrust_rev_max_n: 25.1        # DERIVED: 40.2 / 1.6, with MOT_THST_ASYM 1.6 from [BB-PARM] - ArduRover's own
+                                #   forward/reverse asymmetry for this vehicle.
+  curve_exponent: 1.4           # GUESS: thrust = max * |u|^1.4, the same shape as the T200
+                                #   (vehicles/bluerov2_heavy/vehicle.yaml), because the M200's curve is
+                                #   published only as an image. TODO: read it off the chart.
+  table: []                     # optional [[u, newtons], ...]: overrides curve_exponent
+  full_power_w: 390.0           # V [M200]: "Max Current (Power) @ Nominal (16 V): 24 Amps (390 Watts)"
+  voltage_exponent: null        # TODO: [M200] publishes power at 12 / 16 / 20 V but no thrust at any voltage,
+                                #   so there is no pair to fit an exponent to. null = the thrust curve does not
+                                #   follow the battery's sag.
+  tau_s: 0.15                   # UNVERIFIED [SYSID] Table I: the BlueBoat's motor spool-up lag, tau_lag, as
+                                #   identified (they started from a nominal 0.10 s). This is the fastest time
+                                #   constant in the model, and what justifies the 400 Hz step.
+
+# The battery (vehicles/common/battery.py). [BB-WEB] recommends the same 14.8 V 18 Ah Li-ion pack as the
+# BlueROV2, and [BB-DS] confirms it: "2 batteries (532 Wh)" is 266 Wh each, and 14.8 V * 18 Ah = 266.4 Wh.
+battery:
+  cells: 4                      # V [BB-WEB]: "14.8v" is 4S; [BB-DS] "12-26 VDC (4S-6S Batteries)"
+  capacity_ah: 18.0             # V [BB-WEB]/[BB-DS], cross-checked against the 532 Wh above
+  r_ohm: 0.025                  # GUESS: as vehicles/bluerov2/vehicle.yaml, the same pack
+  ocv:                          # GUESS: a generic NMC 18650 cell at rest, [state of charge, volts per cell]
+    - [0.00, 3.00]
+    - [0.05, 3.35]
+    - [0.10, 3.47]
+    - [0.20, 3.57]
+    - [0.30, 3.63]
+    - [0.40, 3.68]
+    - [0.50, 3.73]
+    - [0.60, 3.80]
+    - [0.70, 3.88]
+    - [0.80, 3.97]
+    - [0.90, 4.07]
+    - [1.00, 4.18]
+  cutoff_v_cell: 2.8            # GUESS: as the BlueROV2's, the same pack
+  cutoff_s: 1.0                 # GUESS
+  hotel_w: 10.0                 # GUESS: Raspberry Pi 4 and Navigator about 6 W, the wifi radio about 3 W.
+                                #   Cross-check: [BB-DS] gives 18 h on 532 Wh at 1 m/s, i.e. 29.6 W for the
+                                #   whole boat, of which the hull drag at 1 m/s is 7.77 W of useful power -
+                                #   so roughly 20 W of propulsion losses plus hotel. Consistent with 10 W.
+  lights_w: 0.0                 # V: a BlueBoat has no lights ([BB-DS] lists none)
+
+integrator:
+  rate_hz: 400.0                # Decided 2026-12-21: the same rate as the ROV, so the JSON link over the
+                                #   tether runs in the regime already measured (docs/HIL_PI.md), even though
+                                #   ArduRover's own loop is 50 Hz (SCHED_LOOP_RATE in [BB-PARM]). One JSON frame
+                                #   per step, so deploy/hil/pi/blueboat.parm sets SIM_RATE_HZ to this; a test
+                                #   checks the two agree. 2.5 ms is 60 steps per thruster time constant (0.15 s)
+                                #   and 170 per roll period.
+  method: rk4
+
+# NO SOFT BOUND: the boat runs in open water, so the non-physical tank walls are off and the dynamics are pure
+# Fossen. The keys still have to be here (vehicles/common/schema.py); the values are the pool's, unused.
+bound:
+  enabled: false
+  margin_m: 0.2
+  sand_extra_m: 0.1
+  stiffness_n_per_m: 800.0
+  damping_n_s_per_m: 150.0
+  surface_stiffness_n_per_m: 4000.0
+  surface_damping_n_s_per_m: 400.0

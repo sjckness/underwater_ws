@@ -97,6 +97,9 @@ THRUSTER_FIELDS: tuple[Field, ...] = (
     Field("channel", "1", "int", doc="ArduSub motor number - 1 (JSON pwm index)"),
     Field("position_frd_m", "m", "vec3", doc="thrust application point"),
     Field("axis_frd", "1", "vec3", doc="unit vector a positive command pushes the body along"),
+    Field("reversed", "", "bool", nullable=True,
+          doc="the autopilot mirrors this output about t200.pwm_mid_us (ArduPilot SERVOn_REVERSED 1); "
+              "absent or null = false"),
 )
 
 _MISSING = object()

@@ -8,6 +8,7 @@ l'identificazione dai log reali (`uw sysid <veicolo> --write`, che lo aggiorna).
 | `common/` | dinamica Fossen a 6 gradi di libertà (`dynamics.py`), frame (`frames.py`), DVL A50 (`dvl.py`, `a50.py`), server fisico per il backend JSON di ArduSub SITL (`physics_udp.py`, `physics_proc.py`), **schema di `vehicle.yaml`** (`schema.py`) |
 | `bluerov2_heavy/` | BlueROV2 Heavy (8 × T200, FRAME_CONFIG 2): `vehicle.yaml`, lo script che genera l'asset 3D (`assets/`, non in git) |
 | `bluerov2/` | BlueROV2 standard (6 × T200, FRAME_CONFIG 1), quello che vola l'HIL della room9 |
+| `blueboat/` | BlueBoat (catamarano di superficie, 2 × M200, ArduRover `FRAME_CLASS 2`): `vehicle.yaml`, modello di superficie (`surface_model`) e galleggiamento parziale |
 | `momorov/` | segnaposto: il repo `sjckness/momoROV` è vuoto |
 | `tools/` | misure della dinamica (`rov_sanity.py`) e del dead reckoning col DVL |
 
@@ -20,6 +21,12 @@ l'identificazione dai log reali (`uw sysid <veicolo> --write`, che lo aggiorna).
   riferimenti come `[BENZON22]`).
 - **Valori sconosciuti**: `null` + `# TODO`, solo dove lo schema lo permette; mai un numero inventato.
 - La matrice di allocazione non si scrive: si ricava da posizione e asse di ogni thruster.
+- **`reversed`** (opzionale, per thruster): quell'uscita è specchiata dall'autopilota attorno al trim
+  (`SERVOn_REVERSED 1`) e il motore è montato in modo che l'impulso specchiato lo faccia girare in avanti. La
+  fisica legge l'uscita, quindi rispecchia l'impulso attorno a `t200.pwm_mid_us`
+  (`dynamics.Params.pwm_of_outputs`). **Non** si scrive come `axis_frd: [-1, 0, 0]`: con una curva asimmetrica
+  (`MOT_THST_ASYM`) il comando negativo prenderebbe il massimo in retromarcia di un motore che invece sta
+  spingendo in avanti. Assente = `false`, quindi tutti i file esistenti non cambiano.
 
 ```bash
 python -m vehicles.common.schema vehicles/bluerov2_heavy/vehicle.yaml   # controlla il file e stampa valori e unità

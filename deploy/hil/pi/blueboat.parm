@@ -1,0 +1,42 @@
+# ArduRover SITL parameters of the HIL on the bench Pi (docs/BLUEBOAT.md): the BlueBoat on our JSON physics.
+#
+# Same role as deploy/hil/pi/sitl.parm for the BlueROV: BlueOS 1.4.7 starts SITL without --defaults, so on the Pi
+# these go into SITL's own eeprom.bin (BlueOS: Autopilot Parameters -> Load from file, or Cockpit), once. On linus
+# the same file is passed with --defaults (uw hil local up --vehicle boat).
+# Kept small: only what the physics and the frame need, everything else ArduRover's defaults.
+#
+# Every value marked [BB-PARM] is the one in Blue Robotics' own BlueBoat120.params for ArduRover 4.7
+# (Blueos-Parameter-Repository, vendored at robot/blueboat/ardurover/params/), so a boat flown here behaves like
+# the real one. The calibrations of a physical boat (IMU, compass, battery, RC) are deliberately NOT here: on
+# SITL they would describe a sensor that does not exist.
+
+FRAME_CLASS 2           # [BB-PARM] Boat
+FRAME_TYPE 0            # [BB-PARM] Undefined: skid steering comes from the servo functions below
+
+# The two M200 at the stern (vehicles/blueboat/vehicle.yaml thrusters.list).
+SERVO1_FUNCTION 74      # [BB-PARM] ThrottleRight -> JSON pwm index 0, the starboard motor
+SERVO1_TRIM 1510        # [BB-PARM]
+SERVO3_FUNCTION 73      # [BB-PARM] ThrottleLeft  -> JSON pwm index 2, the port motor
+SERVO3_TRIM 1510        # [BB-PARM]
+SERVO3_REVERSED 1       # [BB-PARM] the port output is mirrored about the trim: the physics mirrors it back
+                        #   (vehicle.yaml `reversed: true`, dynamics.Params.pwm_of_outputs)
+MOT_THST_ASYM 1.6       # [BB-PARM] forward thrust / reverse thrust: also the source of t200.thrust_rev_max_n
+MOT_SLEWRATE 200        # [BB-PARM] % per second
+PILOT_STEER_TYPE 3      # [BB-PARM] direct reversing, the BlueBoat's own pilot feel
+
+# Speeds and navigation, as the real boat ships them.
+CRUISE_SPEED 1          # [BB-PARM] m/s
+CRUISE_THROTTLE 16      # [BB-PARM] %
+WP_SPEED 1              # [BB-PARM] m/s
+WP_RADIUS 1             # [BB-PARM] m
+TURN_RADIUS 0.1         # [BB-PARM] m: a skid-steering boat turns on the spot
+
+# The simulated vehicle.
+SIM_RATE_HZ 400         # one JSON frame per physics step (vehicles/blueboat/vehicle.yaml integrator.rate_hz).
+                        #   ArduPilot's SITL default is 1200 (libraries/SITL/SITL.cpp), so this line is not optional
+SCHED_LOOP_RATE 50      # [BB-PARM] the Navigator's rate, kept so the control loop is the boat's
+AHRS_EKF_TYPE 3         # [BB-PARM] EKF3 on SITL's synthetic IMU, baro, compass and GPS, not the truth AHRS (10)
+GPS1_POS_X 0            # the antenna is at the CG here: the physics reports the CG's position, and the real
+GPS1_POS_Y 0            #   offsets of the real boat (0.16 / 0.365 / -0.22 m in BlueBoat120.params) would make the
+GPS1_POS_Z 0            #   EKF correct for ~40 cm that is not there. Set them to the real values only when a
+                        #   real antenna feeds the boat

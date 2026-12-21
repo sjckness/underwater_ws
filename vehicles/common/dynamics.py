@@ -125,6 +125,8 @@ class Thruster:
     channel: int
     position_frd_m: np.ndarray
     axis_frd: np.ndarray
+    #: ArduPilot's ``SERVOn_REVERSED 1`` on this output: see ``Params.pwm_of_outputs``.
+    reversed: bool = False
 
 
 @dataclass(frozen=True)
@@ -230,10 +232,30 @@ class Params:
     bound_sand_extra_m: float
     bound_gains: tuple[float, float, float, float]
     hull_height_m: float | None = None  # body.hull_height_m: only the surface model reads it
+    #: boolean (n,) of the thrusters whose output the autopilot mirrors, or ``None`` when none does (the usual
+    #: case: then ``pwm_of_outputs`` is a single test). Built by ``load_params`` from ``thrusters[i].reversed``.
+    pwm_mirror: np.ndarray | None = None
 
     @property
     def dt(self) -> float:
         return 1.0 / float(self.rate_hz)
+
+    def pwm_of_outputs(self, pwm) -> np.ndarray:
+        """The PWM each thruster really sees [us], from the autopilot's output PWM ordered as ``thrusters``.
+
+        A thruster marked ``reversed: true`` in the vehicle file carries ArduPilot's ``SERVOn_REVERSED 1``: the
+        autopilot mirrors that output about the servo trim, and the motor is mounted so that the mirrored pulse
+        drives it forward (the BlueBoat's port motor, ``SERVO3_REVERSED 1``). The physics reads the output, so it
+        mirrors the pulse back about ``t200.pwm_mid_us``. Writing the reversal as ``axis_frd: [-1, 0, 0]`` instead
+        would be wrong wherever the curve is asymmetric (``MOT_THST_ASYM``): the negative command picks the
+        reverse maximum for a motor that is in fact spinning forward, so full ahead would yaw.
+
+        No pulse at all stays no pulse: mirroring a 0 would read as full forward.
+        """
+        if self.pwm_mirror is None:
+            return pwm
+        p = np.asarray(pwm, float)
+        return np.where(self.pwm_mirror & (p >= T200.NO_PULSE_US), 2.0 * float(self.t200.pwm_mid_us) - p, p)
 
     @property
     def n_thrusters(self) -> int:
@@ -320,7 +342,8 @@ def load_params(path: str | Path | None = None) -> Params:
         if abs(n - 1.0) > 1e-4:
             raise VehicleError(f"thrusters.list[{i}] ({t['name']}): axis_frd has norm {n:.6f}, must be a unit "
                                "vector (to 1e-4; it is then normalised exactly)")
-        thrusters.append(Thruster(str(t["name"]), int(t["channel"]), _vec(t, "position_frd_m"), axis / n))
+        thrusters.append(Thruster(str(t["name"]), int(t["channel"]), _vec(t, "position_frd_m"), axis / n,
+                                  bool(t.get("reversed") or False)))
     thrusters = tuple(thrusters)
     allocation = allocation_matrix(thrusters)
 
@@ -344,6 +367,7 @@ def load_params(path: str | Path | None = None) -> Params:
     if method not in ("rk4", "semi_implicit"):
         raise VehicleError(f"integrator.method must be rk4 | semi_implicit, got {method!r}")
     bd = cfg["bound"]
+    mirror = np.array([t.reversed for t in thrusters], bool)
     return Params(
         model=str(cfg["model"]), frame=str(cfg["frame"]), mass_kg=mass, weight_n=weight,
         buoyancy_n=float(body["buoyancy_n"]), r_g_frd_m=r_g, r_b_frd_m=_vec(body, "r_b_frd_m"),
@@ -355,6 +379,7 @@ def load_params(path: str | Path | None = None) -> Params:
         bound_gains=(float(bd["stiffness_n_per_m"]), float(bd["damping_n_s_per_m"]),
                      float(bd["surface_stiffness_n_per_m"]), float(bd["surface_damping_n_s_per_m"])),
         hull_height_m=float(body["hull_height_m"]) if body.get("hull_height_m") is not None else None,
+        pwm_mirror=mirror if mirror.any() else None,
     )
 
 
@@ -576,8 +601,10 @@ class Vehicle:
 
         The map from an ArduSub servo channel to a thruster is NOT applied here: that mapping comes from the
         ArduSub frame definition and is M8a step 2's job (see ``vehicles/bluerov2_heavy/vehicle.yaml``).
+        A thruster marked ``reversed`` has its pulse mirrored first (``Params.pwm_of_outputs``).
         """
-        return self.params.t200.thrust_of_command(self.params.t200.command_of_pwm(pwm))
+        t200 = self.params.t200
+        return t200.thrust_of_command(t200.command_of_pwm(self.params.pwm_of_outputs(pwm)))
 
     def wrench(self, thrust_n) -> np.ndarray:
         """The 6-wrench ``tau = T f`` of a thrust vector [N]."""

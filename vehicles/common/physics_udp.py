@@ -343,7 +343,9 @@ class PhysicsServer:
                 if self._requests:
                     self._apply_requests()
                 t_step = time.perf_counter()
-                cmd = self.vehicle.params.t200.command_of_pwm(np.array([pwm[c] for c in self.channels], float))
+                params = self.vehicle.params
+                cmd = params.t200.command_of_pwm(
+                    params.pwm_of_outputs(np.array([pwm[c] for c in self.channels], float)))
                 frame_dt = 1.0 / (rate_hz or self.vehicle.params.rate_hz)
                 n = max(1, int(round(frame_dt / dt)))
                 state = self.state

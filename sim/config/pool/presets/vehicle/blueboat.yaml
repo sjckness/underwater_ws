@@ -1,0 +1,27 @@
+# Vehicle preset "blueboat": the BlueBoat instead of the BlueROV2 Heavy (docs/BLUEBOAT.md).
+#
+# A surface catamaran on ArduRover SITL (FRAME_CLASS 2, frame JSON), two M200 at the stern. The scene stays the
+# pool's: the boat floats on it and never leaves the surface, so the walls and the water look are irrelevant to
+# the dynamics. What changes is the vehicle file, where it starts, and that it has a place on the Earth: ArduRover
+# needs a GPS, and SIM_JSON takes the first frame's latitude/longitude/altitude as its home, which is the only way
+# to move it off BlueOS's fixed --home in Brazil without touching blueos-core (vehicle.geo in sim/config/pool/pool.yaml).
+#
+#   python3 -m vehicles.common.physics_proc --preset blueboat                  # the boat on linus
+#   python3 -m vehicles.common.physics_proc --preset hil_pi --preset blueboat  # the boat for the SITL on the bench Pi
+vehicle:
+  params: vehicles/blueboat/vehicle.yaml      # BlueBoat, 2 x M200 (vehicles/blueboat/README.md)
+  asset: null                                 # no 3-D model fetched yet: the scene draws the box of body.hull_size_m
+  start: [25.0, 12.5, 4.96, 90.0]             # CG x, y, z [m] and heading [deg, ENU]: mid-pool, floating at the draft
+                                              #   it settles at (water_level 5.0 - 0.04 m: weight / buoyancy = 0.6 of a
+                                              #   0.40 m hull, measured from the body origin at mid hull height)
+  geo:                                        # where vehicle.home is on the Earth. PLACEHOLDER, to be replaced by the
+                                              #   mean of the first fixes of the real F9P on the bench (docs/GNSS.md,
+                                              #   phase 4): until then this is the centre of Torino, so the map in
+                                              #   Cockpit is in the right country and the right time zone, not a survey.
+    latitude_deg: 45.070300
+    longitude_deg: 7.686900
+    altitude_m: 239.0                         # above mean sea level
+  camera:
+    tilt_servo: null                          # no tilt servo and no lights on a boat: ArduRover's SERVO9/10 are free
+  lights:
+    servo: null
