@@ -269,3 +269,38 @@ def test_the_heartbeat_type_is_read_in_both_shapes():
     assert hil._mav_type({"type": "MAV_TYPE_SUBMARINE"}) == "MAV_TYPE_SUBMARINE"
     assert hil._mav_type({"mavtype": 12}) == 12
     assert hil._mav_type({}) is None                     # no heartbeat: require_sitl must not refuse on that
+
+
+def test_a_failed_setup_run_again_keeps_the_other_vehicles_eeprom(tmp_path):
+    """The install after the eeprom swap can fail (BlueOS 1.4.7: "Could not terminate Ardupilot subprocess")."""
+    import shlex
+    import subprocess
+    from types import SimpleNamespace
+
+    from uw import hil
+
+    class Shell:                                         # the Pi: the container's sh, on a folder here
+        def sh(self, script, check=True, **kw):
+            argv = shlex.split(script)
+            cmd = argv[argv.index("-c") + 1].replace(hil.FIRMWARE_DIR, str(tmp_path))
+            return subprocess.run(["sh", "-c", cmd], capture_output=True, text=True).stdout
+
+        def docker(self):
+            return "docker"
+
+        def where(self):
+            return "pi"
+
+    def switch(vehicle):
+        pi = hil.Pi.__new__(hil.Pi)
+        pi.r, pi.vehicle, pi.args = Shell(), vehicle, SimpleNamespace(yes=True, dry_run=False)
+        pi.switch_vehicle()
+
+    eeprom = tmp_path / "eeprom.bin"
+    eeprom.write_text("rov parameters")
+    switch("boat")
+    eeprom.write_text("fresh defaults")                  # the old SITL restarts, then the install fails
+    switch("boat")
+    assert (tmp_path / "eeprom.rov.bin").read_text() == "rov parameters"
+    switch("rov")
+    assert eeprom.read_text() == "rov parameters"

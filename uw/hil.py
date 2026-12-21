@@ -361,6 +361,9 @@ class Pi:
         steps = [f"[ -f {eeprom} ] && cp -f {eeprom} {FIRMWARE_DIR}/eeprom.{was}.bin || true"]
         # this vehicle's own parameters if it has flown here before, otherwise none: SITL writes a fresh eeprom
         steps.append(f"if [ -f {mine} ]; then cp -f {mine} {eeprom}; else rm -f {eeprom}; fi")
+        # recorded with the move, not at the end of setup: if the firmware install fails, running setup again must
+        # not copy what is now in eeprom.bin over the parameters just put aside
+        steps.append(f"echo {self.vehicle} > {EEPROM_MARK}")
         print(f"  change: the SITL eeprom belongs to {was}, this run is {self.vehicle}")
         for step in steps:
             cmd = f"{self.r.docker()} exec blueos-core sh -c {shlex.quote(step)}"
