@@ -266,7 +266,7 @@ class Pi:
             return f
         args = self.sitl_args()
         f["sitl_model"] = args.split("--model", 1)[1].split()[0] if args else None
-        hb = blueos.message(self.url, "HEARTBEAT")
+        hb = blueos.live_message(self.url, "HEARTBEAT")       # not the one kept from another firmware
         f["heartbeat"] = bool(hb and hb.get("message"))
         if f["heartbeat"]:
             f["armed"] = bool(int(hb["message"]["base_mode"]["bits"]) & 128)
@@ -441,7 +441,7 @@ class Pi:
         print("  waiting for packets and a heartbeat ...")
         for _ in range(60):
             time.sleep(1)
-            ps, hb = self.physics_stats(), blueos.message(self.url, "HEARTBEAT")
+            ps, hb = self.physics_stats(), blueos.live_message(self.url, "HEARTBEAT")
             if ps and ps.get("packets", 0) > 400 and hb and hb.get("message"):
                 break
         return self.status()

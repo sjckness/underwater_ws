@@ -81,6 +81,20 @@ def message(base: str, name: str, timeout: float = 4.0) -> dict | None:
     return m if isinstance(m, dict) and isinstance(m.get("message"), dict) else None     # "None" before any
 
 
+def live_message(base: str, name: str, window_s: float = 1.5, timeout: float = 4.0) -> dict | None:
+    """A ``name`` message the vehicle is sending now, or None. mavlink2rest keeps the last one it saw, also after
+    the autopilot stopped or its firmware changed: one whose counter does not move over ``window_s`` is that."""
+    counter = lambda m: m.get("status", {}).get("time", {}).get("counter")
+    a = message(base, name, timeout)
+    if a is None:
+        return None
+    time.sleep(window_s)
+    b = message(base, name, timeout)
+    if b is None or (counter(a) is not None and counter(a) == counter(b)):
+        return None
+    return b
+
+
 def _param_id(name: str) -> list[str]:
     if len(name) > 16:
         raise ValueError(f"parameter name longer than 16 characters: {name}")

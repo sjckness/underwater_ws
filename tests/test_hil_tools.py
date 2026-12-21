@@ -304,3 +304,18 @@ def test_a_failed_setup_run_again_keeps_the_other_vehicles_eeprom(tmp_path):
     assert (tmp_path / "eeprom.rov.bin").read_text() == "rov parameters"
     switch("rov")
     assert eeprom.read_text() == "rov parameters"
+
+
+def test_a_heartbeat_that_stopped_counting_is_not_the_vehicle(monkeypatch):
+    """After a firmware change mavlink2rest still holds the other vehicle's last HEARTBEAT."""
+    from uw import blueos
+
+    def serve(counters):
+        it = iter(counters)
+        monkeypatch.setattr(blueos, "message",
+                            lambda *a, **k: {"message": {"type": "HEARTBEAT"}, "status": {"time": {"counter": next(it)}}})
+
+    serve([139, 139])
+    assert blueos.live_message("http://pi", "HEARTBEAT", window_s=0) is None
+    serve([139, 141])
+    assert blueos.live_message("http://pi", "HEARTBEAT", window_s=0)["status"]["time"]["counter"] == 141
