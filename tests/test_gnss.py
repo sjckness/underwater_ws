@@ -168,3 +168,28 @@ def test_a_serial_port_already_open_is_refused(tmp_path):
         os.close(master)
         os.close(slave)
     assert not (tmp_path / "logs").exists()
+
+
+def test_a_serial_port_on_another_machine_reads_writes_and_is_locked():
+    """`sh -c` in place of ssh, a pty in place of the receiver."""
+    import os
+    import tty
+
+    from vehicles.common.gnss.remote import RemoteSerialError, SshSerial
+    master, slave = os.openpty()
+    tty.setraw(slave)
+    try:
+        s = SshSerial(["sh", "-c"], os.ttyname(slave))
+        try:
+            os.write(master, b"\xb5b-from-receiver\n")
+            assert s.readline() == b"\xb5b-from-receiver\n"
+            s.write(b"rtcm")
+            assert os.read(master, 4) == b"rtcm"
+            with pytest.raises(RemoteSerialError, match="already being read"):
+                SshSerial(["sh", "-c"], os.ttyname(slave))
+        finally:
+            s.close()
+        assert not s.alive()
+    finally:
+        os.close(master)
+        os.close(slave)

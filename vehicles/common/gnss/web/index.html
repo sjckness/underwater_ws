@@ -263,11 +263,12 @@ function update(s) {
     const c = SOLCOL[ep.label] || col("--nofix");
     $("sol").textContent = ep.label; $("sol").style.background = c;
     $("nsv").textContent = ep.nsv ?? "—";
-    $("hacc").textContent = ep.hacc == null ? "—" : fmtLen(ep.hacc / 1000);
-    $("vacc").textContent = ep.vacc == null ? "—" : fmtLen(ep.vacc / 1000);
+    $("hacc").textContent = !ep.fix_ok || ep.hacc == null ? "—" : fmtLen(ep.hacc / 1000);
+    $("vacc").textContent = !ep.fix_ok || ep.vacc == null ? "—" : fmtLen(ep.vacc / 1000);
     $("pdop").textContent = ep.pdop == null ? "—" : (+ep.pdop).toFixed(2);
     $("speed").textContent = ep.speed == null ? "—" : ep.speed.toFixed(2) + " m/s";
-    if (ep.lat != null) {
+    if (!ep.fix_ok) $("pos").textContent = "nessuna posizione: in attesa del fix";
+    if (ep.fix_ok && ep.lat != null) {        // without a fix the receiver reports 0, 0
       $("pos").textContent = `${ep.lat.toFixed(9)}, ${ep.lon.toFixed(9)}  h=${ep.h.toFixed(3)} m (ell)  ${ep.source}`;
       const ll = [ep.lat, ep.lon];
       here.setLatLng(ll).setStyle({ fillColor: c }); accCircle.setLatLng(ll);

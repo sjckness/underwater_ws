@@ -8,6 +8,7 @@ SparkFun GPS-RTK-SMA (u-blox ZED-F9P) con correzioni NTRIP. Il codice viene da
 ```bash
 python -m uw gnss live --sim                 # senza hardware: dashboard su http://127.0.0.1:18080
 python -m uw gnss live --ntrip               # F9P vero con correzioni
+python -m uw gnss live --target hil-pi       # F9P attaccato alla Pi, letto via SSH (si può aggiungere --ntrip)
 python -m uw gnss mounts                     # i mountpoint del caster
 python -m uw gnss analyze ~/data/gnss/SESSIONE [--filter fixed] [--skip 60] [--ref LAT LON H_ELL]
 ```

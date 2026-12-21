@@ -1,6 +1,7 @@
 """`uw gnss`: the RTK GNSS receiver on this machine (imported from gnss_lab's live.py).
 
     python -m uw gnss live [--sim] [--ntrip]     read the receiver, dashboard on http://127.0.0.1:18080, log
+    python -m uw gnss live --target hil-pi       the receiver plugged into that machine, read through SSH
     python -m uw gnss analyze SESSION [...]      precision (and accuracy, with --ref) of a logged session
     python -m uw gnss mounts                     the caster's mountpoints
 
@@ -197,7 +198,17 @@ def live(args, cfg: dict) -> int:
         sys.exit(f"uw gnss: cannot open the dashboard on {host}:{hport} ({exc.strerror}): is another `uw gnss live` "
                  "running? (--http-port)")
 
-    if args.sim:
+    if args.target:                      # the receiver is on another machine: the SSH channel is its serial port
+        from vehicles.common.gnss.remote import RemoteSerialError, SshSerial
+
+        from . import targets
+        from .remote import Remote
+        try:
+            stream = SshSerial(Remote(targets.load(args.target)).ssh_argv(), args.port)
+        except (RemoteSerialError, targets.TargetError) as exc:
+            sys.exit(f"uw gnss: {args.target}: {exc}")
+        port_name = f"{args.target}:{stream.device}"
+    elif args.sim:
         from vehicles.common.gnss.sim import SimReceiver
         stream = SimReceiver(rate_hz=cfg["rate_hz"], move=args.sim_move)
         port_name = "SIM"
@@ -245,9 +256,12 @@ def live(args, cfg: dict) -> int:
     try:
         while True:
             time.sleep(5)
+            if args.target and not stream.alive():
+                log.error("the SSH connection to %s is gone: stopping", args.target)
+                break
             ep = rx.last_epoch
             if ep:
-                hacc = "-" if ep["hacc"] is None else f"{ep['hacc'] / 1000:.3f} m"
+                hacc = "-" if ep["hacc"] is None or not ep["fix_ok"] else f"{ep['hacc'] / 1000:.3f} m"
                 nt = app.ntrip.info() if app.ntrip else None
                 extra = f" | NTRIP {nt['status']} {nt['bytes'] // 1024} kB" if nt else ""
                 log.info("%-9s sat=%s hAcc=%s epochs=%d%s", ep["label"], ep["nsv"], hacc, rx.n_epochs, extra)
@@ -258,6 +272,8 @@ def live(args, cfg: dict) -> int:
     finally:
         if app.ntrip:
             app.ntrip.stop()
+        if args.target:
+            stream.close()
         rx.stop()
         srv.shutdown()
         log.info("log saved in %s", log_dir)
@@ -274,6 +290,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("command", choices=["live", "analyze", "mounts"])
     ap.add_argument("--config", help="settings merged over gnss.example (default: deploy/hil/gnss/gnss.local)")
     ap.add_argument("--port", help="serial port (default: the first u-blox)")
+    ap.add_argument("--target", help="read the receiver of this deploy target (deploy/targets) through SSH")
     ap.add_argument("--baud", type=int)
     ap.add_argument("--iface", choices=["usb", "uart1", "uart2"], help="the receiver's port we are on")
     ap.add_argument("--rate", type=int, help="navigation rate [Hz]")
