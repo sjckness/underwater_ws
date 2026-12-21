@@ -63,3 +63,5 @@ Sessione 162728_P2 (antenna 0.80 m):
 
 Mancano: un secondo punto, altre 2 sessioni su P2 (una in un altro giorno), le coordinate note,
 il codice sull'etichetta dell'antenna.
+
+Analisi con grafici: [analisi_gnss_20261221/analisi.pdf](analisi_gnss_20261221/analisi.pdf).
