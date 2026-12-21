@@ -50,7 +50,7 @@ conterrebbe quella pausa, e il relay misurerebbe la pausa invece del link.
 | `vehicles/common/physics_proc.py` | processo della fisica; `--stats-json` per `uw hil` |
 | `sim/config/pool/presets/hil/hil_pi.yaml` | preset: bind sul cavo, senza pacing, niente DVL/Nucleus, controllo su 9031 |
 | `deploy/hil/pi/json_relay.py` | relay UDP (solo stdlib), nell'immagine come `/usr/local/bin/uw_json_relay.py` |
-| `deploy/hil/pi/sitl_fetch.py` | binari SITL ufficiali 4.7.2 (x86_64, armhf) fissati per sha256 |
+| `deploy/hil/pi/sitl_fetch.py` | binari SITL ufficiali 4.7.2 fissati per sha256: ArduSub e ArduRover (x86_64, armhf) |
 | `deploy/hil/pi/sitl.parm` | parametri del SITL: FRAME_CONFIG 2, servo 9/10, rumore del baro, EKF3 |
 | `deploy/hil/pi/fakepi.sh`, `deploy/docker/hil_pi/compose.yaml` | la Pi finta su linus (docker-in-docker + BlueOS 1.4.7) |
 | `deploy/docker/Dockerfile.rov`, `deploy/docker/rov_start.sh` | la nostra estensione: rov_bringup all'avvio, più il relay |

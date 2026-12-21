@@ -171,3 +171,55 @@ def test_gate30_and_hil_pi_compose():
     cfg = config.load(config.POOL_CONFIG, presets=["gate30", "hil_pi"])
     assert config.get(cfg, "pool.size") == [30.0, 30.0, 30.0] and config.get(cfg, "site.flow.enabled")
     assert config.get(cfg, "physics.bind") == "192.168.2.1" and float(config.get(cfg, "physics.rtf")) == 0.0
+
+
+# ------------------------------------------------------------------- the pinned SITL binaries (sitl_fetch.py)
+sys.path.insert(0, str(ROOT / "deploy" / "hil" / "pi"))
+import sitl_fetch  # noqa: E402 - a script folder, not a package
+
+
+def test_both_vehicles_are_the_same_pinned_commit():
+    """Sub and Rover 4.7.2 are one commit (git-version.txt of both, read 2026-12-21), so a vehicle switch on
+    the Pi never changes ArduPilot version."""
+    assert sitl_fetch.VERSION == "4.7.2"
+    assert sitl_fetch.COMMIT == "fb773567896014da007bca58358704d4a0d8516f"
+    assert set(sitl_fetch.VEHICLES) == {"sub", "rover"}
+    for vehicle, (_, _, platforms) in sitl_fetch.VEHICLES.items():
+        assert set(platforms) == set(sitl_fetch.PLATFORMS), vehicle
+        assert all(len(sha) == 64 and sha == sha.lower() for _, sha in platforms.values()), vehicle
+
+
+def test_no_two_pinned_binaries_share_a_checksum():
+    shas = [sha for _, _, p in sitl_fetch.VEHICLES.values() for _, sha in p.values()]
+    assert len(set(shas)) == len(shas)
+
+
+@pytest.mark.parametrize("vehicle,platform,tail", [
+    ("sub", "armhf", "sub/4.7.2/SITL_arm_linux_gnueabihf/ardusub"),
+    ("sub", "x86_64", "sub/4.7.2/SITL_x86_64_linux_gnu/ardusub"),
+    ("rover", "armhf", "rover/4.7.2/SITL_arm_linux_gnueabihf/ardurover"),
+    ("rover", "x86_64", "rover/4.7.2/SITL_x86_64_linux_gnu/ardurover"),
+])
+def test_the_cache_path_keeps_the_vehicles_apart(vehicle, platform, tail, tmp_path):
+    assert sitl_fetch.binary_path(platform, tmp_path, vehicle) == tmp_path / tail
+
+
+def test_fetch_refuses_an_unknown_vehicle_or_platform(tmp_path):
+    with pytest.raises(RuntimeError, match="no vehicle"):
+        sitl_fetch.fetch("x86_64", tmp_path, echo=lambda *_: None, vehicle="plane")
+    with pytest.raises(RuntimeError, match="no platform"):
+        sitl_fetch.fetch("aarch64", tmp_path, echo=lambda *_: None, vehicle="rover")
+
+
+def test_fetch_returns_a_matching_file_without_downloading(tmp_path, monkeypatch):
+    """The checksum is what decides: a file already there and matching is used, nothing is fetched."""
+    import hashlib
+    monkeypatch.setattr(sitl_fetch.urllib.request, "urlopen",
+                        lambda *a, **k: pytest.fail("fetch downloaded a binary it already had"))
+    out = sitl_fetch.binary_path("x86_64", tmp_path, "rover")
+    out.parent.mkdir(parents=True)
+    out.write_bytes(b"not really ardurover")
+    monkeypatch.setitem(sitl_fetch.VEHICLES, "rover", ("Rover", "ardurover", {
+        "x86_64": ("SITL_x86_64_linux_gnu", hashlib.sha256(b"not really ardurover").hexdigest()),
+        "armhf": sitl_fetch.VEHICLES["rover"][2]["armhf"]}))
+    assert sitl_fetch.fetch("x86_64", tmp_path, echo=lambda *_: None, vehicle="rover") == out
