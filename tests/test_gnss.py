@@ -193,3 +193,12 @@ def test_a_serial_port_on_another_machine_reads_writes_and_is_locked():
     finally:
         os.close(master)
         os.close(slave)
+
+
+def test_no_gga_to_the_caster_without_a_fix():
+    from vehicles.common.gnss.ntrip import NtripClient
+    ep = {"lat": 0.0, "lon": 0.0, "fix_ok": False}
+    c = NtripClient("localhost", 2101, "TEST", get_position=lambda: ep)
+    assert c._gga() is None
+    ep.update(lat=45.0, lon=7.0, fix_ok=True)
+    assert c._gga().startswith("$GPGGA,")

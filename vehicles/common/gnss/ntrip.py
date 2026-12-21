@@ -157,8 +157,8 @@ class NtripClient(threading.Thread):
 
     def _gga(self):
         ep = self.get_position()
-        if not ep or ep.get("lat") is None:
-            return None
+        if not ep or ep.get("lat") is None or not ep.get("fix_ok", True):
+            return None          # without a fix the receiver reports 0, 0: a VRS must not get that
         q = 4 if ep.get("carr") == 2 else 5 if ep.get("carr") == 1 else 1
         return nmea_gga(ep["lat"], ep["lon"], ep.get("hmsl") or 0, ep.get("nsv") or 12, q)
 
