@@ -44,6 +44,7 @@ Una partenza fallita (porta HTTP occupata, seriale già aperta, nessun ricevitor
 
 - Ponte `GPS_INPUT` verso ArduRover, e il confronto UBX grezzo / `GPS_RAW_INT` / `GLOBAL_POSITION_INT`.
 - Estensione `uw.gnss` sulla Pi, profili `sim` e `gnss` (`docs/prompt_blueboat_tpad.md`).
-- Le sei prove di misura.
+- La prova della catena UBX -> EKF -> Cockpit (le altre cinque le fa `uw gnss check`).
 
-Le coordinate di SPIN3 sono ETRF2000: rispetto a WGS84 di oggi lo scarto è di decine di centimetri.
+Le coordinate di SPIN3 sono ETRF2000: rispetto a WGS84 di oggi lo scarto è quasi di un metro (la placca si
+muove di qualche centimetro l'anno dal 1989). Le prove di precisione e accuratezza: [GNSS_CHECK.md](GNSS_CHECK.md).
