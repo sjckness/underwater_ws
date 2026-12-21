@@ -31,6 +31,20 @@ def test_the_file_matches_the_schema():
     assert schema.validate(yaml.safe_load(FILE.read_text())) == []
 
 
+def test_the_mirror_point_is_the_servo_trim_not_the_neutral(params):
+    """ArduRover maps the throttle over each side of SERVOn_TRIM (1510), while the M200's neutral is 1500. The
+    measured pair at one stick was 1728 us to starboard and 1281 to port: mirroring about the trim brings the
+    port one back to 1739, within 5 % of its twin; about the neutral it would be 1719, out by the same amount the
+    other way."""
+    assert params.t200.pwm_trim_us == 1510.0
+    assert params.t200.trim_us == 1510.0
+    back = params.pwm_of_outputs(np.array([1728.0, 1281.0]))
+    assert back[1] == pytest.approx(1739.0)
+    cmd = params.t200.command_of_pwm(back)
+    assert cmd[1] == pytest.approx(cmd[0], rel=0.06)
+    assert D.T200(1100.0, 1500.0, 1900.0, (1475.0, 1525.0), 16.0, 40.0, 25.0, 1.4, 0.15).trim_us == 1500.0
+
+
 def test_the_port_motor_is_the_reversed_output(params):
     port = [t for t in params.thrusters if t.name == "stern_port"][0]
     starboard = [t for t in params.thrusters if t.name == "stern_starboard"][0]
@@ -55,12 +69,16 @@ def test_full_ahead_is_pure_surge_at_both_motors_full_forward(boat, params):
     assert M > 0.0                       # the motors sit below the CG, so surge pitches the bow up a little
 
 
-def test_full_astern_is_pure_surge_at_the_reverse_maximum(boat, params):
+def test_full_astern_is_surge_astern_on_both_motors(boat, params):
+    """Both near the reverse maximum, not exactly at it: the mirror point is the trim (1510), so the port output
+    the autopilot can still reach (1900, 390 us from the trim) comes back as 1120, 20 us above pwm_min."""
     thrust = boat.thrust_of_pwm(np.array([1100.0, 1900.0]))
-    assert thrust == pytest.approx([-params.t200.thrust_rev_max_n] * 2)
+    assert thrust[0] == pytest.approx(-params.t200.thrust_rev_max_n)
+    assert thrust[1] == pytest.approx(-params.t200.thrust_rev_max_n, rel=0.08)   # 23.2 N against 25.1
     X, Y, Z, K, M, N = boat.wrench(thrust)
-    assert X == pytest.approx(-2 * params.t200.thrust_rev_max_n)
-    assert (Y, Z, K, N) == pytest.approx((0.0, 0.0, 0.0, 0.0))
+    assert X < -2 * 0.92 * params.t200.thrust_rev_max_n
+    assert (Y, Z, K) == pytest.approx((0.0, 0.0, 0.0))
+    assert abs(N) < 0.7                      # the 7 % between the two sides, on a 0.295 m arm
 
 
 def test_the_same_pwm_on_both_outputs_turns_the_boat(boat):
@@ -68,7 +86,7 @@ def test_the_same_pwm_on_both_outputs_turns_the_boat(boat):
     X, Y, Z, K, M, N = boat.wrench(boat.thrust_of_pwm(np.array([1900.0, 1900.0])))
     assert N < -10.0                     # starboard ahead, port astern: bow to port
     assert (Y, Z, K) == pytest.approx((0.0, 0.0, 0.0))
-    assert boat.wrench(boat.thrust_of_pwm(np.array([1100.0, 1100.0])))[5] == pytest.approx(-N)
+    assert boat.wrench(boat.thrust_of_pwm(np.array([1100.0, 1100.0])))[5] > 10.0      # and the other way
 
 
 def test_neutral_and_no_pulse_are_both_standstill(boat):

@@ -43,12 +43,14 @@ EARTH_R = 6378137.0
 
 
 class Pilot:
-    def __init__(self, url: str, rate_hz: float = 20.0):
+    def __init__(self, url: str, rate_hz: float = 20.0, modes: dict[str, int] | None = None):
         mavutil = deps.require("pymavlink.mavutil", "pymavlink", "2.4.49")
         self.mavutil = mavutil
         self.ml = mavutil.mavlink
         self.m = mavutil.mavlink_connection(url, source_system=255, source_component=190)
         self.dt = 1.0 / rate_hz
+        self.modes = dict(MODES if modes is None else modes)   # ArduSub's by default; ArduRover's are others
+                                                               # (sim/tools/boat_smoke.py)
         self.last = {}
         self.on_message = None                  # optional callable(msg) for every message of the vehicle
         self.results: list[tuple[str, bool, str]] = []
@@ -109,7 +111,7 @@ class Pilot:
         return None
 
     def set_mode(self, name: str) -> None:
-        self.m.set_mode(MODES[name])
+        self.m.set_mode(self.modes[name])
         self.pump(1.0)
 
     @property
@@ -157,7 +159,7 @@ def dvl_checks(p: Pilot, tol: float) -> None:
             "missing: is the DVL extension running (docker compose ... dvl), and set up (pool_blueos_setup --dvl)?")
     p.set_mode("POSHOLD")
     hb = p.last.get("HEARTBEAT")
-    if not p.check("POSHOLD engages", hb is not None and hb.custom_mode == MODES["POSHOLD"],
+    if not p.check("POSHOLD engages", hb is not None and hb.custom_mode == p.modes["POSHOLD"],
                    f"mode {hb.custom_mode if hb else None}"):
         p.set_mode("ALT_HOLD")
         return

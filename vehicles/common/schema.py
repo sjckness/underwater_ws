@@ -75,6 +75,8 @@ FIELDS: tuple[Field, ...] = (
     Field("t200.pwm_mid_us", "us", "number"),
     Field("t200.pwm_max_us", "us", "number"),
     Field("t200.deadband_us", "us", "pair", doc="no rotation between these two"),
+    Field("t200.pwm_trim_us", "us", "number", nullable=True,
+          doc="the autopilot's SERVOn_TRIM: the point a `reversed` output is mirrored about (default pwm_mid_us)"),
     Field("t200.voltage_v", "V", "number", doc="the voltage the two maxima belong to"),
     Field("t200.thrust_fwd_max_n", "N", "number"),
     Field("t200.thrust_rev_max_n", "N", "number"),

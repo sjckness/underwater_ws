@@ -156,7 +156,8 @@ TORINO = (45.0703, 7.6869, 239.0)
 def test_the_pool_sends_no_geo(cfg):
     """Underwater worlds keep the reply they have always had, and SITL keeps the home it was started with."""
     from vehicles.common.physics_proc import geo_from_config
-    assert cfg["vehicle"]["geo"] is None and geo_from_config(cfg) is None
+    assert all(v is None for v in cfg["vehicle"]["geo"].values())   # all three null: the key is a mapping, so a
+    assert geo_from_config(cfg) is None                             #   preset can fill it in (--preset blueboat)
     srv = make_pool_server(cfg)
     assert srv.geo is None and srv.geo_of(np.zeros(3)) is None
 

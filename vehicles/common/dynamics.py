@@ -141,6 +141,8 @@ class T200:
     curve_exponent: float
     tau_s: float
     table: np.ndarray | None = None
+    #: the autopilot's SERVOn_TRIM, when it is not the neutral: only ``Params.pwm_of_outputs`` reads it
+    pwm_trim_us: float | None = None
 
     def thrust_of_command(self, u) -> np.ndarray:
         """Steady thrust [N] of a normalised command in ``[-1, 1]``.
@@ -154,6 +156,11 @@ class T200:
             return np.interp(u, self.table[:, 0], self.table[:, 1])
         mag = np.abs(u) ** float(self.curve_exponent)
         return np.where(u >= 0.0, mag * self.thrust_fwd_max_n, -mag * self.thrust_rev_max_n)
+
+    @property
+    def trim_us(self) -> float:
+        """The point a reversed output is mirrored about: SERVOn_TRIM if the file gives one, else the neutral."""
+        return float(self.pwm_mid_us if self.pwm_trim_us is None else self.pwm_trim_us)
 
     #: below this there is no pulse at all: ArduPilot sends 0 for an output it does not drive yet (SITL does so for
     #: its first second after boot), and an ESC without a pulse stands still.
@@ -246,7 +253,10 @@ class Params:
         A thruster marked ``reversed: true`` in the vehicle file carries ArduPilot's ``SERVOn_REVERSED 1``: the
         autopilot mirrors that output about the servo trim, and the motor is mounted so that the mirrored pulse
         drives it forward (the BlueBoat's port motor, ``SERVO3_REVERSED 1``). The physics reads the output, so it
-        mirrors the pulse back about ``t200.pwm_mid_us``. Writing the reversal as ``axis_frd: [-1, 0, 0]`` instead
+        mirrors the pulse back about the same point: ``t200.pwm_trim_us`` if the file gives one, else
+        ``pwm_mid_us``. The two differ on the BlueBoat (trim 1510, the M200's neutral 1500), and mirroring about
+        the wrong one leaves the two motors a few microseconds apart: measured on ArduRover SITL, a throttle-only
+        input then came out as 1728 us to starboard against 1719 to port, and the boat turned slowly. Writing the reversal as ``axis_frd: [-1, 0, 0]`` instead
         would be wrong wherever the curve is asymmetric (``MOT_THST_ASYM``): the negative command picks the
         reverse maximum for a motor that is in fact spinning forward, so full ahead would yaw.
 
@@ -255,7 +265,7 @@ class Params:
         if self.pwm_mirror is None:
             return pwm
         p = np.asarray(pwm, float)
-        return np.where(self.pwm_mirror & (p >= T200.NO_PULSE_US), 2.0 * float(self.t200.pwm_mid_us) - p, p)
+        return np.where(self.pwm_mirror & (p >= T200.NO_PULSE_US), 2.0 * self.t200.trim_us - p, p)
 
     @property
     def n_thrusters(self) -> int:
@@ -358,7 +368,8 @@ def load_params(path: str | Path | None = None) -> Params:
                 (float(tc["deadband_us"][0]), float(tc["deadband_us"][1])), float(tc["voltage_v"]),
                 float(tc["thrust_fwd_max_n"]), float(tc["thrust_rev_max_n"]),
                 float(tc["curve_exponent"]), float(tc["tau_s"]),
-                table if table.size else None)
+                table if table.size else None,
+                float(tc["pwm_trim_us"]) if tc.get("pwm_trim_us") is not None else None)
     if t200.tau_s <= 0.0:
         raise VehicleError("t200.tau_s must be > 0")
 

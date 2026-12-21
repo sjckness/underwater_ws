@@ -203,6 +203,10 @@ t200:
                                 #   zero thrust either way. A real 10 us bias would be a per-motor calibration.
   pwm_max_us: 1900              # V [M200]: ">1525us to 1900us for forward"
   deadband_us: [1475, 1525]     # V [M200], from the same two lines; the page never uses the word "deadband".
+  pwm_trim_us: 1510             # V [BB-PARM]: SERVO1_TRIM and SERVO3_TRIM, both 1510. It is NOT the neutral
+                                #   (1500): it is the point the autopilot mirrors the reversed port output about,
+                                #   and the physics has to use the same one or the two motors come out a few
+                                #   microseconds apart and the boat turns under pure throttle
   voltage_v: 16.0               # V [M200]: the nominal voltage its performance charts are drawn at
   thrust_fwd_max_n: 40.2        # DERIVED from [BB-DS]/[BB-WEB]: 8.2 kgf of maximum static thrust for the two
                                 #   motors together, so 4.1 kgf = 40.2 N each. The M200 page publishes its

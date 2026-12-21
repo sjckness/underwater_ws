@@ -223,3 +223,49 @@ def test_fetch_returns_a_matching_file_without_downloading(tmp_path, monkeypatch
         "x86_64": ("SITL_x86_64_linux_gnu", hashlib.sha256(b"not really ardurover").hexdigest()),
         "armhf": sitl_fetch.VEHICLES["rover"][2]["armhf"]}))
     assert sitl_fetch.fetch("x86_64", tmp_path, echo=lambda *_: None, vehicle="rover") == out
+
+
+# ----------------------------------------------------------------------------- uw hil --vehicle (rov | boat)
+
+def test_the_vehicle_table_names_files_that_exist():
+    from uw import hil
+    ws = hil.WS
+    for name, v in hil.VEHICLES.items():
+        assert (ws / v["parm"]).is_file(), f"{name}: {v['parm']}"
+        assert (ws / v["smoke"]).is_file(), f"{name}: {v['smoke']}"
+        assert v["mav_types"], name
+    assert hil.DEFAULT_VEHICLE == "rov"                       # without --vehicle everything stays the BlueROV
+    assert hil.SITL_PARM == ws / hil.VEHICLES["rov"]["parm"]
+    assert set(hil.VEHICLES["rov"]["mav_types"]).isdisjoint(hil.VEHICLES["boat"]["mav_types"])
+
+
+def test_the_vehicle_comes_from_the_flag_then_the_target_then_the_rov():
+    from uw import hil
+
+    class A:
+        vehicle = None
+
+    assert hil.vehicle_of(A(), {}) == "rov"
+    assert hil.vehicle_of(A(), {"hil": {"vehicle": "boat"}}) == "boat"
+    A.vehicle = "boat"
+    assert hil.vehicle_of(A(), {}) == "boat"
+    A.vehicle = "rov"
+    assert hil.vehicle_of(A(), {"hil": {"vehicle": "boat"}}) == "rov"      # the flag wins
+    A.vehicle = "submarine"
+    with pytest.raises(Exception):
+        hil.vehicle_of(A(), {})
+
+
+def test_only_the_boat_brings_a_vehicle_preset():
+    """The ROV's physics argv must stay what it was: pool (or --preset WORLD) and hil_pi, nothing else."""
+    from uw import hil
+    assert hil.VEHICLES["rov"]["presets"] == []
+    assert hil.VEHICLES["boat"]["presets"] == ["blueboat"]
+
+
+def test_the_heartbeat_type_is_read_in_both_shapes():
+    from uw import hil
+    assert hil._mav_type({"mavtype": {"type": "MAV_TYPE_SURFACE_BOAT"}}) == "MAV_TYPE_SURFACE_BOAT"
+    assert hil._mav_type({"type": "MAV_TYPE_SUBMARINE"}) == "MAV_TYPE_SUBMARINE"
+    assert hil._mav_type({"mavtype": 12}) == 12
+    assert hil._mav_type({}) is None                     # no heartbeat: require_sitl must not refuse on that

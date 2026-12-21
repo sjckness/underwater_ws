@@ -5,6 +5,9 @@ Navigator: i sensori interni li simula il SITL di ArduSub, e la fisica del BlueR
 
 Il piano è in `~/.claude/plans/wondrous-cuddling-beacon-*.md`. Il branch è `hil-pi`, partito da `main` 6d4a4a2.
 
+La stessa catena fa volare anche un BlueBoat (ArduRover al posto di ArduSub, `uw hil … --vehicle boat`):
+[BLUEBOAT.md](BLUEBOAT.md). Senza `--vehicle` tutto quello che segue è il BlueROV, invariato.
+
 ## Architettura
 
 ```
