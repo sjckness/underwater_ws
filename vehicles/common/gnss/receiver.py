@@ -18,7 +18,7 @@ log = logging.getLogger("receiver")
 UBLOX_VID = 0x1546
 GNSS_NAMES = {0: "GPS", 1: "SBAS", 2: "Galileo", 3: "BeiDou", 4: "IMES", 5: "QZSS", 6: "GLONASS", 7: "NavIC"}
 CSV_FIELDS = ["t_unix", "itow_ms", "lat", "lon", "h_ell_m", "h_msl_m", "hacc_m", "vacc_m",
-              "fix_type", "carr_soln", "diff_soln", "num_sv", "pdop", "source", "corr_age", "base_m"]
+              "fix_type", "carr_soln", "diff_soln", "num_sv", "pdop", "source", "corr_age", "base_m", "fix_ok"]
 # NAV-PVT lastCorrectionAge is a range code, in seconds (0 = not available); 12 and above = over 120 s
 CORR_AGE = {1: "0-1", 2: "1-2", 3: "2-5", 4: "5-10", 5: "10-15", 6: "15-20", 7: "20-30", 8: "30-45",
             9: "45-60", 10: "60-90", 11: "90-120", 12: ">120"}
@@ -240,6 +240,7 @@ class Receiver(threading.Thread):
                 "num_sv": ep["nsv"], "pdop": ep["pdop"], "source": ep["source"],
                 "corr_age": ep["corr_age"] or "",
                 "base_m": "" if ep["base_m"] is None else f"{ep['base_m']:.2f}",
+                "fix_ok": int(ep["fix_ok"]),
             })
             if self.n_epochs % 20 == 0:
                 self.csv_f.flush()

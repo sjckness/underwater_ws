@@ -165,10 +165,13 @@ class NtripClient(threading.Thread):
     def run(self):
         backoff = 2
         while self.running:
+            frames = self.counter.frames
             try:
                 self._session()
                 backoff = 2
             except Exception as exc:
+                if self.counter.frames > frames:       # it was delivering corrections: reconnect at once
+                    backoff = 2
                 self.status = f"errore: {exc}"
                 log.warning("NTRIP: %s (riprovo tra %ds)", exc, backoff)
             self.connected = False

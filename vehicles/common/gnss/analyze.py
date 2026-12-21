@@ -46,12 +46,14 @@ def main(argv=None):
 
     out, d = load(args.session)
     timeline = Timeline()                                  # the whole session: no filter, no --skip
-    for row in np.atleast_1d(d):
-        timeline.add(float(row["t_unix"]), int(row["fix_type"]) >= 2, int(row["fix_type"]), int(row["carr_soln"]))
+    # the receiver's own validity flag; logs written before it was saved have none: take every fix
+    valid = d["fix_ok"].astype(bool) if "fix_ok" in d.dtype.names else np.ones(len(d), bool)
+    for row, fix_ok in zip(d, valid):
+        timeline.add(float(row["t_unix"]), bool(fix_ok), int(row["fix_type"]), int(row["carr_soln"]))
     tl = timeline.summary()
     t = d["t_unix"] - d["t_unix"][0]
     carr, fix = d["carr_soln"].astype(int), d["fix_type"].astype(int)
-    m = (t >= args.skip) & (fix >= 2)
+    m = (t >= args.skip) & (fix >= 2) & valid
     m &= {"all": True, "fix3d": fix >= 3, "rtk": carr >= 1, "fixed": carr == 2}[args.filter]
     if m.sum() < 2:
         raise SystemExit("Troppi pochi campioni dopo il filtro.")

@@ -202,3 +202,23 @@ def test_no_gga_to_the_caster_without_a_fix():
     assert c._gga() is None
     ep.update(lat=45.0, lon=7.0, fix_ok=True)
     assert c._gga().startswith("$GPGGA,")
+
+
+def test_the_reconnect_delay_starts_again_after_a_session_that_delivered(monkeypatch):
+    from vehicles.common.gnss import ntrip
+    c = ntrip.NtripClient("localhost", 2101, "TEST")
+    delivered = iter([0, 0, 0, 5, 0])                  # RTCM frames of each session
+    waits = []
+
+    def session():
+        c.counter.frames += next(delivered)
+        raise RuntimeError("closed")
+
+    def sleep(s):
+        waits.append(s)
+        c.running = len(waits) < 5
+
+    monkeypatch.setattr(c, "_session", session)
+    monkeypatch.setattr(ntrip.time, "sleep", sleep)
+    c.run()
+    assert waits == [2, 4, 8, 2, 4]
