@@ -11,6 +11,7 @@ import time
 
 from pyubx2 import UBXMessage
 
+from .geo import llh_to_ecef
 from .ntrip import RtcmCounter
 
 PROFILES = {  # sigma orizzontale [m], sigma verticale [m], tempo di correlazione [s], hAcc dichiarata [mm]
@@ -21,7 +22,17 @@ PROFILES = {  # sigma orizzontale [m], sigma verticale [m], tempo di correlazion
 
 
 class SimReceiver:
-    def __init__(self, lat=45.0628, lon=7.6624, h=290.0, rate_hz=5, move=False):
+    """Besides the positions it answers CFG-VALSET/VALGET, MON-VER and CFG-RST. For the tests: ``float_s`` and
+    ``fixed_s`` shorten the convergence, ``silent_after_s`` stops all output, ``unplug_after_s`` makes reads fail
+    like a pulled cable, ``false_fix`` = (restart number, metres east) gives that restart a wrong fixed."""
+
+    def __init__(self, lat=45.0628, lon=7.6624, h=290.0, rate_hz=5, move=False, float_s=8.0, fixed_s=20.0,
+                 silent_after_s=None, unplug_after_s=None, false_fix=None):
+        self.float_s, self.fixed_s = float_s, fixed_s
+        self.silent_after_s, self.unplug_after_s, self.false_fix = silent_after_s, unplug_after_s, false_fix
+        self.started = time.time()
+        self.restarts = 0
+        self.config = {}                     # key id -> value bytes
         self.lat0, self.lon0, self.h0 = lat, lon, h
         self.rate = rate_hz
         self.move = move
@@ -37,10 +48,16 @@ class SimReceiver:
         threading.Thread(target=self._loop, daemon=True, name="sim").start()
 
     # --- interfaccia tipo pyserial ---
+    def _check_plug(self):
+        if self.unplug_after_s is not None and time.time() - self.started > self.unplug_after_s:
+            raise OSError("device disconnected (simulated)")
+
     def read(self, n=1):
+        self._check_plug()
         with self.cv:
             while len(self.buf) < n and self.running:
                 self.cv.wait(0.5)
+                self._check_plug()
             out = bytes(self.buf[:n])
             del self.buf[:n]
             return out
@@ -54,7 +71,37 @@ class SimReceiver:
             del self.buf[:i]
             return out
 
+    def _command(self, data):
+        cls, mid, payload = data[2], data[3], data[6:-2]
+        if (cls, mid) == (0x06, 0x8A):                    # CFG-VALSET
+            i = 4
+            while i + 4 <= len(payload):
+                key = int.from_bytes(payload[i:i + 4], "little")
+                size = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8}[(key >> 28) & 7]
+                self.config[key] = payload[i + 4:i + 4 + size]
+                i += 4 + size
+            self._push(UBXMessage("ACK", "ACK-ACK", 0, clsID=0x06, msgID=0x8A).serialize())
+        elif (cls, mid) == (0x06, 0x8B):                  # CFG-VALGET
+            out = bytes([1, 0, 0, 0])
+            for i in range(4, len(payload), 4):
+                key = int.from_bytes(payload[i:i + 4], "little")
+                size = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8}[(key >> 28) & 7]
+                out += payload[i:i + 4] + self.config.get(key, bytes(size))
+            self._push(UBXMessage("CFG", "CFG-VALGET", 0, payload=out).serialize())
+        elif (cls, mid) == (0x0A, 0x04):                  # MON-VER
+            body = b"SIM HPG 1.32".ljust(30, b"\0") + b"00190000".ljust(10, b"\0") + b"MOD=ZED-F9P".ljust(30, b"\0")
+            self._push(UBXMessage("MON", "MON-VER", 0, payload=body).serialize())
+        elif (cls, mid) == (0x06, 0x04):                  # CFG-RST: ambiguities are lost, the configuration stays
+            self.restarts += 1
+            now = time.time()
+            self.rtcm_since = now
+            self.err = [random.gauss(0, 0.6), random.gauss(0, 0.6), random.gauss(0, 1.0)]
+            self.prev_mode = "single"
+
     def write(self, data):
+        if data[:2] == b"\xb5b":
+            self._command(bytes(data))
+            return len(data)
         before = dict(self.rtcm.types)
         self.rtcm.feed(bytes(data))
         if self.rtcm.frames:
@@ -73,6 +120,8 @@ class SimReceiver:
 
     # --- generazione ---
     def _push(self, b):
+        if self.silent_after_s is not None and time.time() - self.started > self.silent_after_s:
+            return
         with self.cv:
             self.buf += b
             self.cv.notify_all()
@@ -81,7 +130,7 @@ class SimReceiver:
         if self.last_rtcm is None or time.time() - self.last_rtcm > 5:
             return "single"
         dt = time.time() - self.rtcm_since
-        return "fixed" if dt > 20 else "float" if dt > 8 else "single"
+        return "fixed" if dt > self.fixed_s else "float" if dt > self.float_s else "single"
 
     def _corrected(self):
         return self.last_rtcm is not None and time.time() - self.last_rtcm <= 5
@@ -125,6 +174,8 @@ class SimReceiver:
                         a * self.err[1] + q * random.gauss(0, sh / math.sqrt(2)),
                         a * self.err[2] + q * random.gauss(0, sv)]
             e, n, u = self.err
+            if self.false_fix and mode == "fixed" and self.restarts == self.false_fix[0]:
+                e += self.false_fix[1]
             if self.move:  # cerchio di raggio 5 m in 60 s
                 ang = 2 * math.pi * (time.time() - t0) / 60
                 e += 5 * math.cos(ang)
@@ -151,11 +202,12 @@ class SimReceiver:
                             _HPlon=round(lon - lon7, 9), _HPlat=round(lat - lat7, 9),
                             _HPheight=round(hmm - int(hmm), 1), _HPhMSL=round(hmsl - int(hmsl), 1),
                             hAcc=hacc * random.uniform(0.8, 1.2), vAcc=hacc * 1.6)
-            self._push(pvt.serialize() + hp.serialize())
+            self._push(pvt.serialize() + hp.serialize() + self._extras(itow, lat, lon, h, hacc, carr))
             if k % self.rate == 0:
                 self._push(self._nav_sat(itow, gid, mode).serialize())
                 self._push(self._mon_rf().serialize())
                 self._push(self._relposned(itow).serialize())
+                self._push(self._nav_sig(itow, gid, mode).serialize())
             k += 1
             time.sleep(max(0.0, t0 + k * dt - time.time()))
 
@@ -168,3 +220,24 @@ class SimReceiver:
                        f"elev_{s}": el, f"azim_{s}": az, f"svUsed_{s}": used,
                        f"qualityInd_{s}": 7 if used else 4})
         return UBXMessage("NAV", "NAV-SAT", 0, **kw)
+
+    def _extras(self, itow, lat, lon, h, hacc, carr):
+        x, y, z = llh_to_ecef(lat, lon, h)
+        var = (hacc / 1000) ** 2 / 2
+        msgs = (UBXMessage("NAV", "NAV-HPPOSECEF", 0, iTOW=itow, ecefX=int(x * 100), ecefY=int(y * 100),
+                           ecefZ=int(z * 100), pAcc=hacc * 1.9),
+                UBXMessage("NAV", "NAV-COV", 0, iTOW=itow, posCovValid=1, posCovNN=var, posCovEE=var,
+                           posCovDD=var * 2.5),
+                UBXMessage("NAV", "NAV-DOP", 0, iTOW=itow, pDOP=1.3, hDOP=0.7, vDOP=1.1),
+                UBXMessage("NAV", "NAV-STATUS", 0, iTOW=itow, gpsFix=3, gpsFixOk=1, carrSoln=carr))
+        return b"".join(m.serialize() for m in msgs)
+
+    def _nav_sig(self, itow, gid, mode):
+        second = {"GPS": 3, "Galileo": 5, "GLONASS": 2, "BeiDou": 2}      # L2CL, E5bI, G2, B2I
+        sigs = [(g, sv, sig, cno - 3 * k) for g, sv, _, _, cno in self.sats for k, sig in enumerate((0, second[g]))]
+        kw = {"iTOW": itow, "version": 0, "numSigs": len(sigs)}
+        for i, (g, sv, sig, cno) in enumerate(sigs, 1):
+            s = f"{i:02d}"
+            kw.update({f"gnssId_{s}": gid[g], f"svId_{s}": sv, f"sigId_{s}": sig, f"cno_{s}": cno,
+                       f"prUsed_{s}": int(cno > 26), f"crUsed_{s}": int(cno > 26 and mode != "single")})
+        return UBXMessage("NAV", "NAV-SIG", 0, **kw)

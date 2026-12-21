@@ -132,11 +132,12 @@ class RtcmCounter:
 
 class NtripClient(threading.Thread):
     def __init__(self, host, port, mount, user=None, password=None, write=None,
-                 get_position=None, gga_interval=10, v2=False):
+                 get_position=None, gga_interval=10, v2=False, on_data=None):
         super().__init__(daemon=True, name="ntrip")
         self.host, self.port, self.mount = host, int(port), mount
         self.user, self.password, self.v2 = user, password, v2
         self.write = write or (lambda b: None)
+        self.on_data = on_data or (lambda b: None)
         self.get_position = get_position or (lambda: None)
         self.gga_interval = gga_interval
         self.running = True
@@ -185,6 +186,8 @@ class NtripClient(threading.Thread):
         with socket.create_connection((self.host, self.port), timeout=15) as s:
             s.sendall(_request(self.host, self.port, self.mount, self.user, self.password, self.v2))
             status, headers, rest = _read_header(s)
+            if "401" in status:
+                raise RuntimeError("il caster rifiuta utente o password (401): controlla gnss.local")
             if "200" not in status:
                 raise RuntimeError(f"risposta caster: {status!r}")
             if "gnss/sourcetable" in headers.get("content-type", "") or status.startswith("SOURCETABLE"):
@@ -209,6 +212,7 @@ class NtripClient(threading.Thread):
                         self.bytes += len(data)
                         self.last_rx = last_data = time.time()
                         self.counter.feed(data)
+                        self.on_data(data)
                         self.write(data)
                 try:
                     pending = s.recv(4096)

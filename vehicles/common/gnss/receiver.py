@@ -8,8 +8,8 @@ import logging
 import threading
 import time
 
-from pyubx2 import (NMEA_PROTOCOL, RTCM3_PROTOCOL, SET_LAYER_RAM, TXN_NONE,
-                    UBX_PROTOCOL, UBXMessage, UBXReader)
+from pyubx2 import (NMEA_PROTOCOL, POLL, POLL_LAYER_RAM, RTCM3_PROTOCOL, SET,
+                    SET_LAYER_RAM, TXN_NONE, UBX_PROTOCOL, UBXMessage, UBXReader)
 
 from .stats import sol_label
 
@@ -41,13 +41,18 @@ def find_port():
     return None
 
 
-def configure_f9p(stream, iface="USB", rate_hz=5, raw=True):
-    """Configura lo F9P solo in RAM (al riavvio torna com'era)."""
+def f9p_settings(iface="USB", rate_hz=5, raw=True):
+    """The (key, value) pairs we set on the receiver."""
     i = iface.upper()
     cfg = [
         ("CFG_RATE_MEAS", int(1000 / rate_hz)),
         (f"CFG_MSGOUT_UBX_NAV_PVT_{i}", 1),
         (f"CFG_MSGOUT_UBX_NAV_HPPOSLLH_{i}", 1),
+        (f"CFG_MSGOUT_UBX_NAV_HPPOSECEF_{i}", 1),
+        (f"CFG_MSGOUT_UBX_NAV_COV_{i}", 1),
+        (f"CFG_MSGOUT_UBX_NAV_DOP_{i}", 1),
+        (f"CFG_MSGOUT_UBX_NAV_STATUS_{i}", 1),
+        (f"CFG_MSGOUT_UBX_NAV_SIG_{i}", max(1, rate_hz)),   # ~1 Hz
         (f"CFG_MSGOUT_UBX_NAV_SAT_{i}", max(1, rate_hz)),   # ~1 Hz
         (f"CFG_MSGOUT_UBX_RXM_RTCM_{i}", 1),                # stato delle correzioni in ingresso
         (f"CFG_MSGOUT_UBX_NAV_RELPOSNED_{i}", rate_hz),     # base and distance, ~1 Hz
@@ -57,14 +62,37 @@ def configure_f9p(stream, iface="USB", rate_hz=5, raw=True):
     ]
     port_key = "USB" if i == "USB" else i
     cfg += [(f"CFG_{port_key}INPROT_RTCM3X", 1), (f"CFG_{port_key}OUTPROT_NMEA", 0)]
-    msg = UBXMessage.config_set(SET_LAYER_RAM, TXN_NONE, cfg)
-    stream.write(msg.serialize())
-    log.info("Configurazione F9P inviata (%s, %d Hz, raw=%s)", i, rate_hz, raw)
+    return cfg
+
+
+def configure_f9p(stream, iface="USB", rate_hz=5, raw=True):
+    """Configura lo F9P solo in RAM (al riavvio torna com'era)."""
+    cfg = f9p_settings(iface, rate_hz, raw)
+    stream.write(UBXMessage.config_set(SET_LAYER_RAM, TXN_NONE, cfg).serialize())
+    log.info("Configurazione F9P inviata (%s, %d Hz, raw=%s)", iface.upper(), rate_hz, raw)
+    return cfg
+
+
+class _Tee:
+    """The stream as UBXReader sees it; every byte read is also handed to ``sink``."""
+
+    def __init__(self, stream, sink):
+        self.stream, self.sink = stream, sink
+
+    def read(self, n=1):
+        data = self.stream.read(n)
+        self.sink(data)
+        return data
+
+    def readline(self):
+        data = self.stream.readline()
+        self.sink(data)
+        return data
 
 
 class Receiver(threading.Thread):
     def __init__(self, stream, log_dir=None, on_epoch=None, on_sats=None, on_rtcm_status=None,
-                 on_base=None, on_rf=None):
+                 on_base=None, on_rf=None, on_message=None):
         super().__init__(daemon=True, name="receiver")
         self.stream = stream
         self.wlock = threading.Lock()
@@ -73,6 +101,13 @@ class Receiver(threading.Thread):
         self.on_rtcm_status = on_rtcm_status or (lambda m: None)
         self.on_base = on_base or (lambda b: None)
         self.on_rf = on_rf or (lambda blocks: None)
+        self.on_message = on_message or (lambda msg: None)
+        self.error = None          # set when the port itself fails (cable pulled): the thread ends
+        self.last_valid = None     # time of the last message that parsed
+        self.raw_bytes = 0         # offset in raw.ubx
+        self._flushed = 0.0
+        self._waiters = []         # [match, event, message]
+        self._waiters_lock = threading.Lock()
         self.base = None           # last NAV-RELPOSNED with a valid relative position
         self.running = True
         self.pending = {}          # iTOW -> dict parziale
@@ -91,25 +126,85 @@ class Receiver(threading.Thread):
         with self.wlock:
             self.stream.write(data)
 
+    # --- commands and their answers ---
+    def request(self, data: bytes, match, timeout=2.0):
+        """Send ``data`` and return the first message ``match`` accepts, or None. Needs the thread running."""
+        waiter = [match, threading.Event(), None]
+        with self._waiters_lock:
+            self._waiters.append(waiter)
+        try:
+            self.write(data)
+            waiter[1].wait(timeout)
+            return waiter[2]
+        finally:
+            with self._waiters_lock:
+                self._waiters.remove(waiter)
+
+    def valset(self, cfg, timeout=2.0) -> bool:
+        """Set keys in RAM only; True when the receiver acknowledges."""
+        msg = UBXMessage.config_set(SET_LAYER_RAM, TXN_NONE, cfg)
+        ack = self.request(msg.serialize(), lambda m: m.identity in ("ACK-ACK", "ACK-NAK")
+                           and m.clsID == 0x06 and m.msgID == 0x8A, timeout)
+        return ack is not None and ack.identity == "ACK-ACK"
+
+    def valget(self, keys, timeout=2.0) -> dict | None:
+        """The RAM values of ``keys``; None without an answer."""
+        msg = UBXMessage.config_poll(POLL_LAYER_RAM, 0, list(keys))
+        ans = self.request(msg.serialize(), lambda m: m.identity == "CFG-VALGET", timeout)
+        return None if ans is None else {k: getattr(ans, k, None) for k in keys}
+
+    def mon_ver(self, timeout=2.0) -> dict | None:
+        ans = self.request(UBXMessage("MON", "MON-VER", POLL).serialize(), lambda m: m.identity == "MON-VER", timeout)
+        if ans is None:
+            return None
+        text = lambda v: v.decode(errors="replace").rstrip("\x00") if isinstance(v, bytes) else str(v)
+        ext = [text(getattr(ans, k)) for k in sorted(vars(ans)) if k.startswith("extension")]
+        return {"sw": text(ans.swVersion), "hw": text(ans.hwVersion), "extensions": ext}
+
+    def reset_gnss(self):
+        """CFG-RST: controlled software reset of the GNSS part only (resetMode 0x02), hot start (nothing cleared
+        in BBR). It restarts the navigation engine without reloading the configuration; the caller checks both."""
+        self.write(UBXMessage("CFG", "CFG-RST", SET, navBbrMask=b"\x00\x00", resetMode=2).serialize())
+
     # --- loop principale ---
+    def _sink(self, data: bytes):
+        if not data or not self.raw_f:
+            return
+        self.raw_f.write(data)
+        self.raw_bytes += len(data)
+        if time.time() - self._flushed >= 1.0:
+            self._flushed = time.time()
+            self.raw_f.flush()
+
     def run(self):
-        rdr = UBXReader(self.stream, protfilter=UBX_PROTOCOL | NMEA_PROTOCOL | RTCM3_PROTOCOL,
+        rdr = UBXReader(_Tee(self.stream, self._sink), protfilter=UBX_PROTOCOL | NMEA_PROTOCOL | RTCM3_PROTOCOL,
                         quitonerror=0)
         while self.running:
             try:
                 raw, msg = rdr.read()
+            except OSError as exc:            # the port is gone
+                if self.running:
+                    self.error = str(exc) or type(exc).__name__
+                    log.error("receiver: %s", self.error)
+                break
             except Exception as exc:          # stream rotto, byte spuri...
                 log.debug("parse error: %s", exc)
+                time.sleep(0.01)
                 continue
             if raw is None:
                 time.sleep(0.01)
                 continue
-            if self.raw_f and raw[:1] == b"\xb5":
-                self.raw_f.write(raw)
             if msg is None:
                 continue
+            self.last_valid = time.time()
             try:
                 self._on_msg(msg)
+                self.on_message(msg)
+                with self._waiters_lock:
+                    for w in self._waiters:
+                        if w[2] is None and w[0](msg):
+                            w[2] = msg
+                            w[1].set()
             except Exception:
                 log.exception("errore gestendo %s", getattr(msg, "identity", "?"))
 
@@ -242,7 +337,6 @@ class Receiver(threading.Thread):
                 "base_m": "" if ep["base_m"] is None else f"{ep['base_m']:.2f}",
                 "fix_ok": int(ep["fix_ok"]),
             })
-            if self.n_epochs % 20 == 0:
+            if self.n_epochs % 5 == 0:
                 self.csv_f.flush()
-                self.raw_f.flush()
         self.on_epoch(ep)
