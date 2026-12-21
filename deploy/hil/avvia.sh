@@ -89,13 +89,18 @@ start)
     fi
   fi
 
-  # la porta di Cockpit la assegna Docker: la si chiede a BlueOS
-  COCKPIT=$(python3 -c 'import json, sys, urllib.request
-u = sys.argv[1]
-for s in json.load(urllib.request.urlopen(u + "/helper/v1.0/web_services", timeout=30)):
-    if ((s.get("metadata") or {}).get("name") or "").startswith("Cockpit"):
-        print(f"{u}:{s[\"port\"]}")
-        break' "$URL" 2>/dev/null || true)
+  # la porta di Cockpit la assegna Docker: la si chiede a Docker sulla Pi (l'elenco servizi di BlueOS può
+  # non essere pronto subito dopo un riavvio)
+  COCKPIT=$(python3 -c 'import re, sys
+from uw import targets
+from uw.remote import Remote
+t = targets.load(sys.argv[1], quiet=True)
+out = Remote(t).sh(t.get("docker", "docker") + " ps --format \"{{.Names}} {{.Ports}}\"", timeout=30)
+for line in out.splitlines():
+    m = re.search(r":(\d+)->", line)
+    if "cockpit" in line.split()[0].lower() and m:
+        print(sys.argv[2] + ":" + m.group(1))
+        break' "$TARGET" "$URL" 2>/dev/null || true)
   COCKPIT=${COCKPIT:-$URL}
 
   echo
