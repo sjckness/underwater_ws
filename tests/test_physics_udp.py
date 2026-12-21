@@ -291,3 +291,39 @@ def test_with_the_motors_off_the_heavy_floats_at_the_surface(hil_cfg):
     finally:
         c.close()
         srv.close()
+
+
+# ------------------------------------------------------- vehicle.geo: the home point placed on the Earth
+# SIM_JSON of 4.7.2 (libraries/SITL/SIM_JSON.{h,cpp}, read 2026-12-21) uses latitude/longitude/altitude INSTEAD
+# of "position" when all three are there, and takes the first frame's as its home. That is how the BlueBoat sits
+# at the bench although BlueOS starts every SITL with --home -27.563,-48.459 (docs/BLUEBOAT.md).
+
+TORINO = (45.0703, 7.6869, 239.0)
+
+
+def test_without_geo_the_reply_is_byte_for_byte_the_old_one():
+    args = (1.25, [0.1, 0.2, 0.3], [0, 0, -G], [1.0, 2.0, 3.0], [0, 0, 0.5], [0.4, 0, 0])
+    assert reply(*args) == reply(*args, geo=None)
+    assert b"latitude" not in reply(*args)
+    assert as_json(reply(*args)).keys() == {"timestamp", "imu", "position", "attitude", "velocity"}
+
+
+def test_with_geo_the_three_keys_are_there_and_the_parser_can_read_them():
+    """The keys SIM_JSON looks for, with no space after the colon: its parser does `p += strlen(key)+2`."""
+    frame = reply(1.0, [0, 0, 0], [0, 0, -G], [0, 0, 0], [0, 0, 0], [0, 0, 0], geo=TORINO)
+    for key, want in zip(("latitude", "longitude", "altitude"), TORINO):
+        assert f'"{key}":' in frame.decode()
+        assert float(re.search(rf'"{key}":(-?[\d.]+)', frame.decode()).group(1)) == pytest.approx(want)
+    body = as_json(frame)
+    assert list(body)[:4] == ["timestamp", "latitude", "longitude", "altitude"]
+    assert "position" in body                     # still sent, and then ignored by SIM_JSON
+
+
+def test_geo_resolves_well_below_ardupilots_own_quantisation():
+    """ArduPilot keeps a Location in 1e-7 deg (~1.1 cm). The frame must not be the coarser of the two: at 1 cm
+    of movement the printed latitude has to change by about ten counts of 1e-7, not zero."""
+    a = reply(1.0, [0] * 3, [0] * 3, [0] * 3, [0] * 3, [0] * 3, geo=(45.0703, 7.6869, 239.0))
+    b = reply(1.0, [0] * 3, [0] * 3, [0] * 3, [0] * 3, [0] * 3, geo=(45.0703 + 1e-7, 7.6869, 239.0))
+    assert a != b
+    lat = lambda f: float(re.search(r'"latitude":(-?[\d.]+)', f.decode()).group(1))   # noqa: E731
+    assert lat(b) - lat(a) == pytest.approx(1e-7, rel=1e-3)

@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import collections
 import logging
+import math
 import socket
 import struct
 import threading
@@ -47,16 +48,38 @@ MAGIC_32 = 29569
 HDR = struct.Struct("<HHI")
 G = 9.80665
 
+# ArduPilot's LOCATION_SCALING_FACTOR (libraries/AP_Common/Location.cpp): metres per 1e-7 degree of latitude.
+# Used, not a radius of our own, so that the lat/lon we send and the NED position SITL derives from it with
+# Location::get_distance_NED_double are exact inverses; the longitude is divided by cos(latitude), as
+# Location::longitude_scale does.
+AP_LATLON_TO_M = 0.011131884502145034
+
+_REPLY = '\n{"timestamp":%.6f,"imu":{"gyro":%s,"accel_body":%s},"position":%s,"attitude":%s,"velocity":%s}\n'
+# With all three of latitude, longitude and altitude, SIM_JSON uses them INSTEAD of "position" and takes the
+# first frame's as the home (SIM_JSON.cpp 387-404 of 4.7.2, verified 2026-12-21), which is how the vehicle can
+# sit at the bench instead of at BlueOS's fixed --home in Brazil. Keys carry no space after the colon: the
+# parser does `p += strlen(key)+2` and reads the value from there.
+_REPLY_GEO = ('\n{"timestamp":%.6f,"latitude":%.9f,"longitude":%.9f,"altitude":%.3f,'
+              '"imu":{"gyro":%s,"accel_body":%s},"position":%s,"attitude":%s,"velocity":%s}\n')
+
 
 def _v(a) -> str:
     """A vector the way SIM_JSON's strstr/sscanf parser wants it: "[a, b, c]"."""
     return "[%s]" % ", ".join("%.6f" % float(x) for x in a)
 
 
-def reply(t: float, gyro, accel, position, attitude, velocity) -> bytes:
-    """The JSON frame, in sim/tools/stub_physics.py's layout (keys, order, separators)."""
-    return ('\n{"timestamp":%.6f,"imu":{"gyro":%s,"accel_body":%s},"position":%s,"attitude":%s,"velocity":%s}\n'
-            % (t, _v(gyro), _v(accel), _v(position), _v(attitude), _v(velocity))).encode()
+def reply(t: float, gyro, accel, position, attitude, velocity, geo=None) -> bytes:
+    """The JSON frame, in sim/tools/stub_physics.py's layout (keys, order, separators).
+
+    ``geo``: ``None`` (the default) gives byte for byte the frame of every release so far. A
+    ``(latitude_deg, longitude_deg, altitude_m)`` adds those three keys, which moves SITL's home to that point;
+    ``position`` is still sent and is then ignored by SIM_JSON.
+    """
+    if geo is None:
+        return (_REPLY % (t, _v(gyro), _v(accel), _v(position), _v(attitude), _v(velocity))).encode()
+    lat, lon, alt = geo
+    return (_REPLY_GEO % (t, lat, lon, alt, _v(gyro), _v(accel), _v(position), _v(attitude),
+                          _v(velocity))).encode()
 
 
 def parse_servo(data: bytes):
@@ -82,10 +105,16 @@ class PhysicsServer:
     WINDOW = 2048                                # packets in the rate / RTF window (~5 s at 400 Hz)
 
     def __init__(self, vehicle, state, home_tank, water_level: float, port: int, bind: str = "127.0.0.1",
-                 rtf: float = 1.0, on_step=None, on_sitl_restart: str = "reset"):
+                 rtf: float = 1.0, on_step=None, on_sitl_restart: str = "reset", geo=None):
         from . import frames
         self.frames, self.vehicle, self.state = frames, vehicle, state
         self.home_ned = frames.position_tank_to_ned(np.array([home_tank[0], home_tank[1], water_level]), water_level)
+        # Where the home point is on the Earth (vehicle.geo): (latitude_deg, longitude_deg, altitude_m above mean
+        # sea level of the free surface). None keeps the reply exactly as it has always been, and SITL then uses
+        # whatever --home it was started with. With it, every frame also carries the vehicle's own lat/lon/alt
+        # and SITL takes the FIRST frame's as its home - so it must be set before the server starts, never later.
+        self.geo = None if geo is None else (float(geo[0]), float(geo[1]), float(geo[2]))
+        self._lon_scale = 1.0 if self.geo is None else max(0.01, math.cos(math.radians(self.geo[0])))
         self.water_level, self.port, self.bind_addr, self.rtf = float(water_level), int(port), bind, float(rtf)
         self.channels = [t.channel for t in vehicle.params.thrusters]
         self.cmd = np.zeros(vehicle.params.n_thrusters)
@@ -249,6 +278,17 @@ class PhysicsServer:
         log.warning("physics: SITL restarted (frame %d after %d); the vehicle is back at its start pose at sim t %.2f s "
                     "(restart %d)", frame_count, self.last_frame, state.t, self.resets)
 
+    def geo_of(self, position_ned) -> tuple[float, float, float] | None:
+        """(latitude, longitude, altitude above mean sea level) of a NED position, or None without
+        ``vehicle.geo``. The inverse of ArduPilot's ``Location::get_distance_NED_double`` (see AP_LATLON_TO_M)."""
+        if self.geo is None:
+            return None
+        lat0, lon0, alt0 = self.geo
+        d = np.asarray(position_ned, float) - self.home_ned              # NED metres from the home point
+        return (lat0 + float(d[0]) * 1e-7 / AP_LATLON_TO_M,
+                lon0 + float(d[1]) * 1e-7 / (AP_LATLON_TO_M * self._lon_scale),
+                alt0 - float(d[2]))
+
     def _frame(self, state, cmd) -> bytes:
         fr = self.frames
         rot = state.rot_frd_ned                                          # body FRD -> NED
@@ -256,7 +296,8 @@ class PhysicsServer:
         a_body = nu_dot[:3] + np.cross(state.rate_frd, state.velocity_frd)       # inertial acceleration, body axes
         f_body = a_body - rot.T @ np.array([0.0, 0.0, G])                # specific force: at rest (0, 0, -g)
         rpy = np.radians(fr.rpy_deg_from_rot(rot))
-        return reply(state.t, state.rate_frd, f_body, state.position_ned - self.home_ned, rpy, rot @ state.velocity_frd)
+        return reply(state.t, state.rate_frd, f_body, state.position_ned - self.home_ned, rpy,
+                     rot @ state.velocity_frd, geo=self.geo_of(state.position_ned))
 
     def _run(self) -> None:
         dt = self.vehicle.params.dt

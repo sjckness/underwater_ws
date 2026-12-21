@@ -94,6 +94,12 @@ vehicle:
   start: [25.0, 1.5, 4.88, 90.0]  # CG x, y, z [m] and heading [deg, ENU: 0 = +x, 90 = +y]: floating at the
                                   #   surface near the y = 0 wall at mid-length, facing the far one
   home: null                      # SITL home [x, y] on the surface; null = the start point
+  geo: null                       # where `home` is on the Earth: {latitude_deg, longitude_deg, altitude_m above mean
+                                  #   sea level}. null (every underwater world) = the JSON reply stays what it has
+                                  #   always been and SITL keeps its own --home. Set, the physics also sends
+                                  #   latitude/longitude/altitude in every frame, and SITL takes the FIRST frame's as
+                                  #   its home (SIM_JSON.cpp 4.7.2): the only way to move a vehicle off BlueOS's fixed
+                                  #   --home -27.563,-48.459 without touching blueos-core. Used by --preset blueboat
   camera:                         # the Low-Light HD USB camera behind the front dome, on its tilt servo
     position_body: [0.15, 0.0, 0.05]   # FLU from the CG [m]: the centre of the front dome in the BlueSim mesh
                                        #   (dome tip at x 0.211, radius ~0.065, axis at z ~0.05)

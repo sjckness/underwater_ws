@@ -81,7 +81,26 @@ def make_pool_server(cfg: dict, on_step=None):
     home = get(cfg, "vehicle.home") or [x, y]
     return PhysicsServer(veh, state, home, wl, int(get(cfg, "physics.port")), bind=str(get(cfg, "physics.bind")),
                          rtf=float(get(cfg, "physics.rtf")), on_step=on_step,
-                         on_sitl_restart=str(get(cfg, "physics.on_sitl_restart")))
+                         on_sitl_restart=str(get(cfg, "physics.on_sitl_restart")), geo=geo_from_config(cfg))
+
+
+def geo_from_config(cfg: dict):
+    """``vehicle.geo`` as ``(latitude_deg, longitude_deg, altitude_m)``, or None.
+
+    Absent or null (every underwater world) means the JSON reply stays exactly what it has always been and SITL
+    keeps the home it was started with. Set, it puts the home point of ``vehicle.home`` at that place on the
+    Earth, which is how a vehicle under BlueOS's fixed ``--home -27.563,-48.459`` ends up at our bench instead
+    (vehicles/common/physics_udp.py ``reply``).
+    """
+    geo = (cfg.get("vehicle") or {}).get("geo")
+    if not geo:
+        return None
+    missing = [k for k in ("latitude_deg", "longitude_deg", "altitude_m") if geo.get(k) is None]
+    if missing:
+        from uw.config import ConfigError
+        raise ConfigError(f"vehicle.geo needs all of latitude_deg, longitude_deg, altitude_m (missing: "
+                          f"{', '.join(missing)}); SIM_JSON ignores anything less than all three")
+    return (float(geo["latitude_deg"]), float(geo["longitude_deg"]), float(geo["altitude_m"]))
 
 
 class _Writer:
