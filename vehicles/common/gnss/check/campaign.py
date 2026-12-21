@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import time
 from pathlib import Path
 
 from uw.config import merge
@@ -56,7 +57,12 @@ class Campaign:
 
     def s3(self):
         live, p = self.live, self.p["s3"]
+        start = time.monotonic()
         for i in range(1, p["restarts"] + 1):
+            if time.monotonic() - start + p["fix_timeout_s"] + p["record_s"] > p["budget_s"]:
+                self.event("s3_out_of_time", phase="S3", done=i - 1, planned=p["restarts"])
+                print(f"\nS3: tempo finito, {i - 1} riavvii su {p['restarts']}", file=live.out)
+                break
             live.phase = f"S3 {i}/{p['restarts']}"
             self.event("restart_start", phase="S3", index=i)
             self._restart()

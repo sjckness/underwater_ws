@@ -4,10 +4,12 @@ corrections_frame: ETRF2000          # frame of the caster's corrections (SPIN3:
 no_data_s: 10                        # no valid message for this long stops the test
 
 static:
-  s1_s: 1800                         # autonomous, without corrections (--with-autonomous)
-  s2_s: 1800                         # RTK
-  s3: {restarts: 10, drop_timeout_s: 15, fix_timeout_s: 180, record_s: 60}
-  s4: {total_s: 300, before_s: 60, off_s: 60}
+  # a session lasts at most about 30 minutes (without S1); check_long.yaml has the long version
+  s1_s: 600                          # autonomous, without corrections (--with-autonomous, on top of the 30 min)
+  s2_s: 720                          # RTK
+  # budget_s: no restart is started that could end after it (fix_timeout_s + record_s must still fit)
+  s3: {restarts: 10, drop_timeout_s: 15, fix_timeout_s: 90, record_s: 30, budget_s: 780}
+  s4: {total_s: 180, before_s: 30, off_s: 60}
 quick:                               # --quick: merged over ``static``, about 5 minutes
   s1_s: 60
   s2_s: 120

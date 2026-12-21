@@ -1,0 +1,6 @@
+# The long session, about an hour: ./gnss_check.sh static --point P1 --check-config deploy/hil/gnss/check_long.yaml
+static:
+  s1_s: 1800
+  s2_s: 1800
+  s3: {fix_timeout_s: 180, record_s: 60, budget_s: 2400}
+  s4: {total_s: 300, before_s: 60}

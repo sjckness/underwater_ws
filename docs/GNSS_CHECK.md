@@ -17,8 +17,10 @@
 2. Misura l'altezza dell'antenna sul punto (il tool la chiede ogni volta).
 3. `./gnss_check.sh doctor`: un minuto. Con un `NO` la prova non parte; sotto c'è cosa fare.
 4. `./gnss_check.sh static --point P1 --quick`: 5 minuti, per vedere che il giro funziona.
-5. `./gnss_check.sh static --point P1`: S2 (30 min), S3 (10 riavvii, 20-40 min), S4 (5 min).
-   `--with-autonomous` aggiunge S1 (30 min senza correzioni). Non toccare l'antenna.
+5. `./gnss_check.sh static --point P1`: **al massimo circa 30 min** con `doctor`: S2 (12 min), S3 (10 riavvii,
+   non oltre 13 min: se il fixed è lento ne fa meno e lo dice), S4 (3 min). `--with-autonomous` aggiunge S1
+   (10 min senza correzioni). Non toccare l'antenna. Versione lunga, circa un'ora:
+   `--check-config deploy/hil/gnss/check_long.yaml`.
 
 **Campagna:** almeno 2 punti, 3 sessioni per punto a più di 3 ore l'una dall'altra, in giorni diversi. Alla fine
 di ogni sessione il tool dice cosa manca.

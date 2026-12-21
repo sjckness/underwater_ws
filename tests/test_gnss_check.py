@@ -317,6 +317,24 @@ def test_data_stopping_ends_the_test_and_leaves_a_readable_session(tmp_path, sim
     assert (folder / "raw.ubx").stat().st_size > 0 and (folder / "report.html").is_file()
 
 
+def test_the_default_session_fits_in_half_an_hour():
+    s = CHECK["static"]
+    assert s["s2_s"] + s["s3"]["budget_s"] + s["s4"]["total_s"] <= 28 * 60        # about 2 minutes for the doctor
+
+
+def test_no_restart_starts_that_would_overrun_the_budget(tmp_path):
+    (tmp_path / "budget.yaml").write_text("static: {s3: {budget_s: 0}}")
+    events = []
+
+    class Live:
+        session = type("S", (), {"event": lambda self, kind, **kw: events.append((kind, kw))})()
+        out = None
+
+    plan = campaign.plan(cli.load_check(str(tmp_path / "budget.yaml")), quick=False)
+    campaign.Campaign(Live(), plan, "NRT").s3()
+    assert events == [("s3_out_of_time", {"phase": "S3", "done": 0, "planned": 10})]
+
+
 def test_a_receiver_that_says_nothing_fails_the_doctor(tmp_path):
     rc, folder, manifest = run(tmp_path, "doctor", silent_after_s=0)
     assert rc == 1 and manifest["outcome"] == "failed"
