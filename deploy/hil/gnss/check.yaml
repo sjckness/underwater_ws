@@ -1,0 +1,52 @@
+# `uw gnss check`: durations [s] and thresholds. The verdict thresholds (``verdict``) are a first proposal, to be
+# confirmed before a real campaign. A copy passed with --check-config is merged over this file.
+corrections_frame: ETRF2000          # frame of the caster's corrections (SPIN3: spingnss.it/i-servizi)
+no_data_s: 10                        # no valid message for this long stops the test
+
+static:
+  s1_s: 1800                         # autonomous, without corrections (--with-autonomous)
+  s2_s: 1800                         # RTK
+  s3: {restarts: 10, drop_timeout_s: 15, fix_timeout_s: 180, record_s: 60}
+  s4: {total_s: 300, before_s: 60, off_s: 60}
+quick:                               # --quick: merged over ``static``, about 5 minutes
+  s1_s: 60
+  s2_s: 120
+  s3: {restarts: 3, fix_timeout_s: 60, record_s: 10}
+  s4: {total_s: 60, before_s: 10, off_s: 20}
+
+doctor:
+  disk_free_gb: 2
+  battery_min_pct: 40                # when not on mains power
+  clock_max_error_s: 2
+  fix_timeout_s: 90
+  min_sats: 15
+  dual_band_min: 6                   # satellites with two bands: fewer and the test does not start
+  dual_band_warn: 12
+  rtcm_timeout_s: 30
+  base_warn_km: 20
+
+campaign:                            # what a complete campaign is; the tool says what is missing
+  points: 2
+  sessions_per_point: 3
+  apart_h: 3
+  distinct_days: 2
+
+analysis:
+  bootstrap: 500
+  false_fix: {k: 4, floor_h_m: 0.02, floor_v_m: 0.04}     # suspect when farther than k*sqrt(sigma_int^2+floor^2)
+  wrong_reference_m: 1.0
+  spec:                              # ZED-F9P data sheet UBX-21023276 R03 (and UBX-21044850 R01), RTK:
+    horizontal_cep_m: 0.01           # 0.01 m + 1 ppm CEP
+    vertical_r50_m: 0.01             # 0.01 m + 1 ppm R50
+    ppm: 1.0
+    conditions: "1 km di base, antenna patch con buon piano di massa, errore di centro di fase escluso"
+  setup:                             # uncertainties of putting the antenna over the point: assumptions, edit them
+    centering_sigma_m: 0.003
+    height_sigma_m: 0.003
+    antenna_pco_sigma_m: null        # phase centre of the antenna: null until there is a source
+
+verdict:
+  precision_r95_h_m: 0.03            # RTK fixed, horizontal
+  repeat_max_h_m: 0.03               # farthest restart from the others
+  min_restarts: 8                    # fewer restarts with a fixed: repeatability is not judged
+  accuracy_h_m: 0.03                 # |mean - reference|

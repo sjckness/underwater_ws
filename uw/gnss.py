@@ -4,6 +4,7 @@
     python -m uw gnss live --target hil-pi       the receiver plugged into that machine, read through SSH
     python -m uw gnss analyze SESSION [...]      precision (and accuracy, with --ref) of a logged session
     python -m uw gnss mounts                     the caster's mountpoints
+    python -m uw gnss check doctor|static|...    precision and accuracy tests (./gnss_check.sh, docs/GNSS_CHECK.md)
 
 Settings: deploy/hil/gnss/gnss.example with gnss.local (not in git) merged over it; the command line wins.
 """
@@ -286,6 +287,9 @@ def main(argv: list[str] | None = None) -> int:
         from vehicles.common.gnss.analyze import main as analyze
         analyze(argv[1:])
         return 0
+    if argv[:1] == ["check"]:
+        from vehicles.common.gnss.check.cli import main as check
+        return check(argv[1:])
     ap = argparse.ArgumentParser(prog="uw gnss", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=["live", "analyze", "mounts"])
     ap.add_argument("--config", help="settings merged over gnss.example (default: deploy/hil/gnss/gnss.local)")

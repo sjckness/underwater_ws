@@ -31,10 +31,10 @@ def rtcm_frame(msg_type, payload_len=40):
     return body + bytes([(c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF])
 
 
-def handle(conn, addr, v2):
+def handle(conn, addr, v2, echo=print):
     req = conn.recv(4096).decode(errors="replace")
     first = req.split("\r\n")[0]
-    print(f"[{addr[0]}] {first}")
+    echo(f"[{addr[0]}] {first}")
     mount = first.split()[1].lstrip("/") if len(first.split()) > 1 else ""
     if not mount:
         table = ("STR;TEST;Fake;RTCM 3.3;1005(10),1077(1),1087(1),1097(1),1127(1);2;GPS+GLO+GAL+BDS;"
@@ -58,13 +58,13 @@ def handle(conn, addr, v2):
             try:
                 g = conn.recv(1024)
                 if g:
-                    print(f"[{addr[0]}] GGA dal client: {g.decode(errors='replace').strip()}")
+                    echo(f"[{addr[0]}] GGA dal client: {g.decode(errors='replace').strip()}")
             except socket.timeout:
                 pass
             k += 1
             time.sleep(1)
     except (BrokenPipeError, ConnectionResetError):
-        print(f"[{addr[0]}] client disconnesso")
+        echo(f"[{addr[0]}] client disconnesso")
 
 
 def main():
