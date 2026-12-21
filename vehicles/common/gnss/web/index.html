@@ -111,6 +111,23 @@
     <div class="card">
       <h3>Correzioni RTK</h3>
       <div id="ntrip" class="mono">NTRIP non attivo (avvia con uw gnss live --ntrip)</div>
+      <div class="kv">
+        <div><span>età correzioni</span><b id="corrage">—</b></div>
+        <div><span>base</span><b id="baseid">—</b></div>
+        <div><span>distanza base</span><b id="basedist">—</b></div>
+      </div>
+      <div class="mono" id="rf" style="margin-top:6px"></div>
+    </div>
+
+    <div class="card">
+      <h3>Sessione</h3>
+      <div class="kv">
+        <div><span>primo fix</span><b id="ttff">—</b></div>
+        <div><span>primo float</span><b id="ttfloat">—</b></div>
+        <div><span>primo fixed</span><b id="ttfixed">—</b></div>
+        <div><span>perdite fixed</span><b id="losses">—</b></div>
+      </div>
+      <div class="mono" id="states" style="margin-top:6px"></div>
     </div>
   </aside>
 </div>
@@ -281,6 +298,19 @@ function update(s) {
   }
   drawScatter(st);
   drawCno(s.sats);
+
+  $("corrage").textContent = ep && ep.corr_age ? `${ep.corr_age} s` : "—";
+  $("baseid").textContent = s.base ? s.base.ref : "—";
+  $("basedist").textContent = s.base ? `${(s.base.length_m / 1000).toFixed(2)} km` : "—";
+  $("rf").textContent = (s.rf || []).map(b =>
+    `RF${b.block + 1}: antenna ${b.antenna} (${b.power}), disturbi ${b.jamming} ${b.jam_ind}/255`).join(" · ");
+  const tl = s.timeline;
+  if (tl) {
+    const after = x => x == null ? "—" : x < 1 ? "<1 s" : fmtDur(x);
+    $("ttff").textContent = after(tl.ttff_s); $("ttfloat").textContent = after(tl.ttfloat_s);
+    $("ttfixed").textContent = after(tl.ttfixed_s); $("losses").textContent = tl.fixed_losses;
+    $("states").textContent = Object.entries(tl.state_pct).map(([k, v]) => `${k} ${v.toFixed(0)} %`).join(" · ");
+  }
 
   const nt = s.ntrip, rx = s.rx_rtcm;
   if (nt) {

@@ -17,7 +17,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from .geo import llh_to_enu_np
-from .stats import precision_stats
+from .stats import Timeline, precision_stats
 
 SOL = {0: ("no RTK", "#e8833a"), 1: ("RTK float", "#3b82f6"), 2: ("RTK fixed", "#10b981")}
 
@@ -45,6 +45,10 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     out, d = load(args.session)
+    timeline = Timeline()                                  # the whole session: no filter, no --skip
+    for row in np.atleast_1d(d):
+        timeline.add(float(row["t_unix"]), int(row["fix_type"]) >= 2, int(row["fix_type"]), int(row["carr_soln"]))
+    tl = timeline.summary()
     t = d["t_unix"] - d["t_unix"][0]
     carr, fix = d["carr_soln"].astype(int), d["fix_type"].astype(int)
     m = (t >= args.skip) & (fix >= 2)
@@ -65,6 +69,10 @@ def main(argv=None):
     prec = precision_stats(ec, nc, uc)
 
     print(f"\nSessione: {out}   filtro: {args.filter}   campioni: {len(e)}   durata: {t[-1] - t[0]:.0f} s")
+    after = lambda x: "mai" if x is None else f"{x:.0f} s"
+    print(f"  dall'inizio: fix {after(tl['ttff_s'])}, float {after(tl['ttfloat_s'])}, fixed {after(tl['ttfixed_s'])}; "
+          f"perdite del fixed: {tl['fixed_losses']}")
+    print("  tempo per stato: " + ", ".join(f"{k} {v:.0f} %" for k, v in tl["state_pct"].items()))
     for k, (name, _) in SOL.items():
         if (carr == k).any():
             print(f"  {name:<10} {np.mean(carr == k) * 100:5.1f} %")
@@ -125,6 +133,6 @@ def main(argv=None):
     fig.suptitle(f"{out.name} — filtro {args.filter} — {len(e)} campioni", fontsize=12)
     fig.savefig(out / "report.png", dpi=110)
     json.dump({"filter": args.filter, "precision": prec, "vs_ref": st if args.ref else None,
-               "ref": list(ref), "n": int(len(e))}, open(out / "stats.json", "w"), indent=2)
+               "ref": list(ref), "n": int(len(e)), "timeline": tl}, open(out / "stats.json", "w"), indent=2)
     print(f"\nSalvati: {out / 'report.png'}  {out / 'stats.json'}")
 

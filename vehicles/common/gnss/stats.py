@@ -39,6 +39,44 @@ def precision_stats(e, n, u):
     }
 
 
+STATES = ("no fix", "single", "float", "fixed")   # "single" = a position without RTK (3D, DGNSS, 2D)
+
+
+class Timeline:
+    """How the solution evolved over a session: time to the first fix, float and fixed, share of time in each
+    state, and how often the fixed was lost. ``t0`` None: the first sample is the start."""
+
+    def __init__(self, t0=None, max_gap_s=2.0):
+        self.lock = threading.Lock()
+        self.t0, self.max_gap = t0, max_gap_s      # a longer silence is not counted in any state
+        self.prev = None                           # (t, state)
+        self.seconds = dict.fromkeys(STATES, 0.0)
+        self.first = {"fix": None, "float": None, "fixed": None}
+        self.fixed_losses = 0
+
+    def add(self, t, fix_ok, fix, carr):
+        state = ("no fix" if not fix_ok or (fix or 0) < 2 else
+                 "fixed" if carr == 2 else "float" if carr == 1 else "single")
+        with self.lock:
+            if self.t0 is None:
+                self.t0 = t
+            if self.prev:
+                self.seconds[self.prev[1]] += min(max(t - self.prev[0], 0.0), self.max_gap)
+                self.fixed_losses += self.prev[1] == "fixed" and state != "fixed"
+            reached = {"fix": state != "no fix", "float": state in ("float", "fixed"), "fixed": state == "fixed"}
+            for key, yes in reached.items():
+                if yes and self.first[key] is None:
+                    self.first[key] = t - self.t0
+            self.prev = (t, state)
+
+    def summary(self):
+        with self.lock:
+            total = sum(self.seconds.values())
+            return {"ttff_s": self.first["fix"], "ttfloat_s": self.first["float"], "ttfixed_s": self.first["fixed"],
+                    "state_pct": {k: (100 * v / total if total else 0.0) for k, v in self.seconds.items()},
+                    "fixed_losses": int(self.fixed_losses)}
+
+
 class StatsWindow:
     """Tiene le epoche e calcola le statistiche su richiesta (thread-safe)."""
 

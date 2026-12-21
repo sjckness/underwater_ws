@@ -5,6 +5,7 @@
 """
 import math
 import random
+import struct
 import threading
 import time
 
@@ -82,6 +83,20 @@ class SimReceiver:
         dt = time.time() - self.rtcm_since
         return "fixed" if dt > 20 else "float" if dt > 8 else "single"
 
+    def _corrected(self):
+        return self.last_rtcm is not None and time.time() - self.last_rtcm <= 5
+
+    def _mon_rf(self):
+        # one block per band: id, jamming state ok, antenna OK and powered, a quiet jamming indicator
+        blocks = b"".join(struct.pack("<BBBBIIHHBbBbB3s", i, 1, 2, 1, 0, 0, 90, 5000, 10, 0, 0, 0, 0, bytes(3))
+                          for i in (0, 1))
+        return UBXMessage("MON", "MON-RF", 0, payload=struct.pack("<BBH", 0, 2, 0) + blocks)
+
+    def _relposned(self, itow):
+        ok = int(self._corrected())                       # a base 12.3 km away, once corrections arrive
+        return UBXMessage("NAV", "NAV-RELPOSNED", 0, version=1, iTOW=itow, refStationID=ok,
+                          relPosLength=1_234_500 * ok, relPosValid=ok, gnssFixOK=1)
+
     def _make_sats(self):
         rnd = random.Random(1)
         sats = []
@@ -127,7 +142,8 @@ class SimReceiver:
                              diffSoln=int(mode != "single"), carrSoln=carr, numSV=nsv,
                              lon=round(lon, 7), lat=round(lat, 7), height=int(h * 1000),
                              hMSL=int((h - 48.0) * 1000), hAcc=int(hacc * random.uniform(0.8, 1.2)),
-                             vAcc=int(hacc * 1.6), pDOP=1.3)
+                             vAcc=int(hacc * 1.6), pDOP=1.3,
+                             lastCorrectionAge=2 if self._corrected() else 0)
             lat7, lon7 = round(lat, 7), round(lon, 7)
             hmm, hmsl = h * 1000, (h - 48.0) * 1000
             hp = UBXMessage("NAV", "NAV-HPPOSLLH", 0, iTOW=itow, lon=lon7, lat=lat7,
@@ -138,6 +154,8 @@ class SimReceiver:
             self._push(pvt.serialize() + hp.serialize())
             if k % self.rate == 0:
                 self._push(self._nav_sat(itow, gid, mode).serialize())
+                self._push(self._mon_rf().serialize())
+                self._push(self._relposned(itow).serialize())
             k += 1
             time.sleep(max(0.0, t0 + k * dt - time.time()))
 

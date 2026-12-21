@@ -93,3 +93,78 @@ def test_simulated_receiver_through_the_parser(tmp_path):
     assert ep["source"] == "UBX-HP" and ep["fix_ok"] and ep["label"] == "3D"
     assert geo.llh_to_enu(ep["lat"], ep["lon"], ep["h"], 45.0628123, 7.6624456, ep["h"])[1] == pytest.approx(0, abs=8)
     assert (tmp_path / "raw.ubx").stat().st_size > 0
+
+
+def test_timeline_times_states_and_losses():
+    from vehicles.common.gnss.stats import Timeline
+    tl = Timeline(t0=100.0)
+    for t, ok, fix, carr in ((101, False, 0, 0), (102, True, 3, 0), (103, True, 3, 1), (104, True, 3, 2),
+                             (105, True, 3, 1), (106, True, 3, 2), (166, True, 3, 2)):
+        tl.add(t, ok, fix, carr)
+    s = tl.summary()
+    assert (s["ttff_s"], s["ttfloat_s"], s["ttfixed_s"], s["fixed_losses"]) == (2, 3, 4, 1)
+    assert s["state_pct"]["fixed"] == pytest.approx(100 * 3 / 7)        # the 60 s silence counts as 2 s
+
+
+def test_base_antenna_and_correction_age_reach_the_epoch():
+    pyubx2()
+    from pyubx2 import UBXReader
+    from vehicles.common.gnss.receiver import Receiver
+    from vehicles.common.gnss.sim import SimReceiver
+    sim = SimReceiver()
+    sim.close()
+    sim.last_rtcm = __import__("time").time()
+    got, rf, base = [], [], []
+    rx = Receiver(None, on_epoch=got.append, on_base=base.append, on_rf=rf.append)
+    for msg in (sim._relposned(1000), sim._mon_rf()):
+        rx._on_msg(UBXReader.parse(msg.serialize()))
+    assert base == [{"ref": 1, "length_m": 12345.0}]
+    assert rf[0][1] == {"block": 1, "antenna": "OK", "power": "on", "jamming": "ok", "jam_ind": 10}
+    rx._emit({"have_pvt": True, "fix": 3, "carr": 2, "diff": 1, "fix_ok": True, "corr_age": 2, "pvt_lat": 45.0,
+              "pvt_lon": 7.0, "pvt_h": 1.0, "pvt_hmsl": 1.0, "hacc": 14, "vacc": 20})
+    assert (got[0]["corr_age"], got[0]["base_m"]) == ("1-2", 12345.0)
+
+
+def test_the_receiver_configuration_names_only_known_keys():
+    pyubx2()
+    import io
+    from vehicles.common.gnss.receiver import configure_f9p
+    for iface in ("usb", "uart1", "uart2"):
+        out = io.BytesIO()
+        configure_f9p(out, iface=iface)
+        assert out.getvalue()[:2] == b"\xb5b"
+
+
+def _local(tmp_path, port):
+    f = tmp_path / "t.local"
+    f.write_text(f"log_dir: {tmp_path / 'logs'}\nhttp: {{port: {port}}}\n")
+    return str(f)
+
+
+def test_a_busy_http_port_leaves_no_session_folder(tmp_path):
+    pyubx2()
+    import socket
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen()
+        with pytest.raises(SystemExit, match="cannot open the dashboard"):
+            app.main(["live", "--sim", "--config", _local(tmp_path, s.getsockname()[1])])
+    assert not (tmp_path / "logs").exists()
+
+
+def test_a_serial_port_already_open_is_refused(tmp_path):
+    pyubx2()
+    try:
+        serial = require("serial", "pyserial", "3.5", install=False)
+    except ImportError as exc:
+        pytest.skip(f"pyserial not installed here: {exc}")
+    import os
+    master, slave = os.openpty()
+    try:
+        with serial.Serial(os.ttyname(slave), exclusive=True):
+            with pytest.raises(SystemExit, match="cannot open /dev/"):
+                app.main(["live", "--port", os.ttyname(slave), "--config", _local(tmp_path, 0)])
+    finally:
+        os.close(master)
+        os.close(slave)
+    assert not (tmp_path / "logs").exists()

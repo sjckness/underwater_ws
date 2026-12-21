@@ -18,7 +18,14 @@ log = logging.getLogger("receiver")
 UBLOX_VID = 0x1546
 GNSS_NAMES = {0: "GPS", 1: "SBAS", 2: "Galileo", 3: "BeiDou", 4: "IMES", 5: "QZSS", 6: "GLONASS", 7: "NavIC"}
 CSV_FIELDS = ["t_unix", "itow_ms", "lat", "lon", "h_ell_m", "h_msl_m", "hacc_m", "vacc_m",
-              "fix_type", "carr_soln", "diff_soln", "num_sv", "pdop", "source"]
+              "fix_type", "carr_soln", "diff_soln", "num_sv", "pdop", "source", "corr_age", "base_m"]
+# NAV-PVT lastCorrectionAge is a range code, in seconds (0 = not available); 12 and above = over 120 s
+CORR_AGE = {1: "0-1", 2: "1-2", 3: "2-5", 4: "5-10", 5: "10-15", 6: "15-20", 7: "20-30", 8: "30-45",
+            9: "45-60", 10: "60-90", 11: "90-120", 12: ">120"}
+# MON-RF codes (u-blox F9 interface description)
+ANTENNA_STATUS = {0: "init", 1: "unknown", 2: "OK", 3: "SHORT", 4: "OPEN"}
+ANTENNA_POWER = {0: "off", 1: "on", 2: "unknown"}
+JAMMING = {0: "unknown", 1: "ok", 2: "warning", 3: "critical"}
 
 
 def find_port():
@@ -43,6 +50,8 @@ def configure_f9p(stream, iface="USB", rate_hz=5, raw=True):
         (f"CFG_MSGOUT_UBX_NAV_HPPOSLLH_{i}", 1),
         (f"CFG_MSGOUT_UBX_NAV_SAT_{i}", max(1, rate_hz)),   # ~1 Hz
         (f"CFG_MSGOUT_UBX_RXM_RTCM_{i}", 1),                # stato delle correzioni in ingresso
+        (f"CFG_MSGOUT_UBX_NAV_RELPOSNED_{i}", rate_hz),     # base and distance, ~1 Hz
+        (f"CFG_MSGOUT_UBX_MON_RF_{i}", rate_hz),            # antenna and interference, ~1 Hz
         (f"CFG_MSGOUT_UBX_RXM_RAWX_{i}", 1 if raw else 0),  # osservabili grezzi (PPK)
         (f"CFG_MSGOUT_UBX_RXM_SFRBX_{i}", 1 if raw else 0), # effemeridi (PPK)
     ]
@@ -54,13 +63,17 @@ def configure_f9p(stream, iface="USB", rate_hz=5, raw=True):
 
 
 class Receiver(threading.Thread):
-    def __init__(self, stream, log_dir=None, on_epoch=None, on_sats=None, on_rtcm_status=None):
+    def __init__(self, stream, log_dir=None, on_epoch=None, on_sats=None, on_rtcm_status=None,
+                 on_base=None, on_rf=None):
         super().__init__(daemon=True, name="receiver")
         self.stream = stream
         self.wlock = threading.Lock()
         self.on_epoch = on_epoch or (lambda ep: None)
         self.on_sats = on_sats or (lambda s: None)
         self.on_rtcm_status = on_rtcm_status or (lambda m: None)
+        self.on_base = on_base or (lambda b: None)
+        self.on_rf = on_rf or (lambda blocks: None)
+        self.base = None           # last NAV-RELPOSNED with a valid relative position
         self.running = True
         self.pending = {}          # iTOW -> dict parziale
         self.last_epoch = None
@@ -117,7 +130,7 @@ class Receiver(threading.Thread):
                      fix_ok=bool(msg.gnssFixOk), nsv=msg.numSV, pdop=msg.pDOP,
                      pvt_lat=msg.lat, pvt_lon=msg.lon, pvt_h=msg.height / 1000,
                      pvt_hmsl=msg.hMSL / 1000, hacc=msg.hAcc, vacc=msg.vAcc,
-                     speed=msg.gSpeed / 1000, have_pvt=True)
+                     speed=msg.gSpeed / 1000, corr_age=getattr(msg, "lastCorrectionAge", 0), have_pvt=True)
             self._flush(msg.iTOW)
         elif ident == "NAV-HPPOSLLH":
             if getattr(msg, "invalidLlh", 0):
@@ -146,6 +159,21 @@ class Receiver(threading.Thread):
                     "used": bool(getattr(msg, f"svUsed_{k:02d}", 0)),
                 })
             self.on_sats(sats)
+        elif ident == "NAV-RELPOSNED":
+            # relPosLength is in cm (pyubx2 adds the high precision part)
+            self.base = ({"ref": msg.refStationID, "length_m": msg.relPosLength / 100}
+                         if msg.relPosValid else None)
+            self.on_base(self.base)
+        elif ident == "MON-RF":
+            blocks = []
+            for k in range(1, msg.nBlocks + 1):
+                get = lambda name: getattr(msg, f"{name}_{k:02d}")
+                blocks.append({"block": get("blockId"),
+                               "antenna": ANTENNA_STATUS.get(get("antStatus"), str(get("antStatus"))),
+                               "power": ANTENNA_POWER.get(get("antPower"), str(get("antPower"))),
+                               "jamming": JAMMING.get(get("jammingState"), str(get("jammingState"))),
+                               "jam_ind": get("jamInd")})
+            self.on_rf(blocks)
         elif ident == "RXM-RTCM":
             self.on_rtcm_status({"type": msg.msgType, "crc_failed": bool(msg.crcFailed),
                                  "used": getattr(msg, "msgUsed", None), "ref": msg.refStation})
@@ -177,6 +205,8 @@ class Receiver(threading.Thread):
             "fix": p.get("fix"), "carr": p.get("carr", 0), "diff": p.get("diff", 0),
             "fix_ok": p.get("fix_ok", False), "nsv": p.get("nsv"), "pdop": p.get("pdop"),
             "speed": p.get("speed"), "source": "UBX-HP" if hp else "UBX-PVT",
+            "corr_age": CORR_AGE.get(min(p.get("corr_age") or 0, 12)),
+            "base_m": self.base["length_m"] if self.base else None,
         }
         ep["label"] = sol_label(ep["fix"], ep["carr"], ep["diff"])
         self._publish(ep)
@@ -191,6 +221,7 @@ class Receiver(threading.Thread):
             "hacc": None, "vacc": None,
             "fix": 3 if q > 0 else 0, "carr": {4: 2, 5: 1}.get(q, 0), "diff": int(q == 2),
             "fix_ok": q > 0, "nsv": m.numSV, "pdop": m.HDOP, "speed": None, "source": "NMEA-GGA",
+            "corr_age": None, "base_m": None,
         }
         ep["label"] = sol_label(ep["fix"], ep["carr"], ep["diff"])
         self._publish(ep)
@@ -207,6 +238,8 @@ class Receiver(threading.Thread):
                 "vacc_m": "" if ep["vacc"] is None else f"{ep['vacc'] / 1000:.4f}",
                 "fix_type": ep["fix"], "carr_soln": ep["carr"], "diff_soln": ep["diff"],
                 "num_sv": ep["nsv"], "pdop": ep["pdop"], "source": ep["source"],
+                "corr_age": ep["corr_age"] or "",
+                "base_m": "" if ep["base_m"] is None else f"{ep['base_m']:.2f}",
             })
             if self.n_epochs % 20 == 0:
                 self.csv_f.flush()

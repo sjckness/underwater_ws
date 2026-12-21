@@ -46,7 +46,7 @@ def load_config(local: str | Path | None = None) -> dict:
 
 class App:
     def __init__(self):
-        from vehicles.common.gnss.stats import StatsWindow
+        from vehicles.common.gnss.stats import StatsWindow, Timeline
         self.lock = threading.Lock()
         self.track = deque(maxlen=20000)      # (seq, lat, lon, carr)
         self.seq = 0
@@ -55,6 +55,9 @@ class App:
         self.rtcm_status = deque(maxlen=50)
         self.stats = StatsWindow()
         self.stats_cache = (0.0, {})
+        self.timeline = Timeline(t0=time.time())
+        self.base = None
+        self.rf = []
         self.receiver = None
         self.ntrip = None
         self.meta = {}
@@ -66,6 +69,15 @@ class App:
                 self.seq += 1
                 self.track.append((self.seq, round(ep["lat"], 9), round(ep["lon"], 9), ep.get("carr", 0)))
         self.stats.add(ep)
+        self.timeline.add(ep["t"], ep.get("fix_ok"), ep.get("fix"), ep.get("carr"))
+
+    def on_base(self, base):
+        with self.lock:
+            self.base = base
+
+    def on_rf(self, blocks):
+        with self.lock:
+            self.rf = blocks
 
     def on_sats(self, sats):
         with self.lock:
@@ -90,6 +102,7 @@ class App:
             return {
                 "now": now, "meta": self.meta, "epoch": last, "seq": self.seq,
                 "track": track, "sats": self.sats, "stats": self.stats_cache[1],
+                "base": self.base, "rf": self.rf, "timeline": self.timeline.summary(),
                 "ntrip": self.ntrip.info() if self.ntrip else None,
                 "rx_rtcm": {"types_10s": used_types, "count_10s": len(recent),
                             "crc_failed_10s": sum(m["crc_failed"] for m in recent)},
@@ -171,9 +184,18 @@ def live(args, cfg: dict) -> int:
     from vehicles.common.gnss.receiver import Receiver, configure_f9p, find_port
 
     nc = cfg["ntrip"]
-    sess = dt.datetime.now().strftime("%Y%m%d_%H%M%S") + ("_sim" if args.sim else "")
-    log_dir = Path(args.logdir or cfg["log_dir"]).expanduser() / sess
-    log_dir.mkdir(parents=True, exist_ok=True)
+    if args.ntrip and not (nc.get("host") and nc.get("mount")):
+        sys.exit("uw gnss: --ntrip needs ntrip.host and ntrip.mount in deploy/hil/gnss/gnss.local")
+
+    # The HTTP port first, then the receiver, then the session folder: a start that fails leaves nothing behind
+    # (a busy port used to end in a folder with an empty raw.ubx).
+    app = App()
+    host, hport = cfg["http"]["host"], cfg["http"]["port"]
+    try:
+        srv = ThreadingHTTPServer((host, hport), make_handler(app))
+    except OSError as exc:
+        sys.exit(f"uw gnss: cannot open the dashboard on {host}:{hport} ({exc.strerror}): is another `uw gnss live` "
+                 "running? (--http-port)")
 
     if args.sim:
         from vehicles.common.gnss.sim import SimReceiver
@@ -185,20 +207,25 @@ def live(args, cfg: dict) -> int:
         if not port_name:
             sys.exit("uw gnss: no receiver found. Plug it in or pass --port /dev/ttyACM0 "
                      "(and check you are in the 'dialout' group).")
-        stream = serial.Serial(port_name, cfg["baud"], timeout=1)
+        try:                             # exclusive: two readers of one port each get half of the messages
+            stream = serial.Serial(port_name, cfg["baud"], timeout=1, exclusive=True)
+        except serial.SerialException as exc:
+            sys.exit(f"uw gnss: cannot open {port_name}: {exc}")
+
+    sess = dt.datetime.now().strftime("%Y%m%d_%H%M%S") + ("_sim" if args.sim else "")
+    log_dir = Path(args.logdir or cfg["log_dir"]).expanduser() / sess
+    log_dir.mkdir(parents=True, exist_ok=True)
     if not args.no_config:
         configure_f9p(stream, cfg["iface"], cfg["rate_hz"], raw=cfg["raw"])
 
-    app = App()
     app.meta = {"port": port_name, "session": sess, "log_dir": str(log_dir), "rate": cfg["rate_hz"],
                 "sim": args.sim, "ntrip_enabled": args.ntrip}
-    rx = Receiver(stream, str(log_dir), app.on_epoch, app.on_sats, app.on_rtcm_status)
+    app.timeline.t0 = time.time()
+    rx = Receiver(stream, str(log_dir), app.on_epoch, app.on_sats, app.on_rtcm_status, app.on_base, app.on_rf)
     app.receiver = rx
     rx.start()
 
     if args.ntrip:
-        if not nc.get("host") or not nc.get("mount"):
-            sys.exit("uw gnss: --ntrip needs ntrip.host and ntrip.mount in deploy/hil/gnss/gnss.local")
         app.ntrip = NtripClient(nc["host"], nc.get("port", 2101), nc["mount"], nc.get("user"),
                                 nc.get("password"), write=rx.write, get_position=lambda: rx.last_epoch,
                                 gga_interval=nc.get("gga_interval", 10), v2=nc.get("v2", False))
@@ -208,8 +235,6 @@ def live(args, cfg: dict) -> int:
         json.dump({**app.meta, "args": vars(args),
                    "ntrip": {k: v for k, v in nc.items() if k not in SECRETS} if args.ntrip else None}, f, indent=2)
 
-    host, hport = cfg["http"]["host"], cfg["http"]["port"]
-    srv = ThreadingHTTPServer((host, hport), make_handler(app))
     log.info("port %s | log in %s | map: http://%s:%d", port_name, log_dir,
              "localhost" if host in ("127.0.0.1", "0.0.0.0") else host, hport)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
