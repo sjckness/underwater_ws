@@ -55,6 +55,9 @@ invece che l'autopilota specchia quell'uscita attorno al trim e la fisica la ris
 
 ## Comandi
 
+Tutto il banco con un comando (simulazione, dashboard GNSS con il ricevitore sulla Pi, le due pagine nel browser):
+`deploy/hil/avvia.sh`, poi `deploy/hil/avvia.sh stop`.
+
 ```bash
 # su linus, senza Pi: SITL x86 + fisica
 python3 -m vehicles.common.physics_proc --preset blueboat     # oppure lo avvia `uw hil local up`
