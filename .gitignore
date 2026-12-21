@@ -53,3 +53,6 @@ deploy/docker/pool/.env
 config/runtime.local.yaml
 config/dds/
 docker/pool/.env
+
+# the measured reference points of `uw gnss check`: private coordinates
+deploy/hil/gnss/points.yaml

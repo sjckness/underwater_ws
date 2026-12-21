@@ -1,0 +1,17 @@
+# Reference points of `uw gnss check`. Copy to points.yaml (not in git: the repository is public) and fill it with
+# measured values only; what is not known stays null, and the report then says what cannot be evaluated.
+P1:
+  descrizione: ""
+  lat: null              # decimal degrees, at least 9 digits after the point
+  lon: null
+  h_ellissoidica: null   # m, above the ellipsoid. NOT the height above sea level
+  sistema: null          # e.g. ETRF2000 (the frame of the SPIN3 corrections)
+  epoca: null            # e.g. 2008.0
+  sigma_oriz_m: null     # uncertainty of the coordinate
+  sigma_vert_m: null
+  fonte: null            # monograph, survey, ...
+  tipo: null             # certificato | rilevato | approssimato
+  foto: null
+# S5: distances measured with a tape or a laser, between the marks of two points (3D, mark to mark)
+distances: []
+#  - {a: P1, b: P2, distanza_m: null, sigma_m: null, fonte: null}
